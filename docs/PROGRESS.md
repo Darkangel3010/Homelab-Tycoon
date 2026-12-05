@@ -2,13 +2,13 @@
 
 Baseline v1.0 — RM-001 handoff.
 
-- Current milestone: RM-001 complete; ready for owner review.
+- Current milestone: RM-001 implementation complete; container acceptance validation pending.
 - Owner acceptance: pending owner review.
 - Next action: assign RM-002 (Core Platform).
 
 | Milestone | Status | Commit / evidence |
 |---|---|---|
-| RM-001 | Implemented; pending owner review | Local branch `feature/rm-001-bootstrap`; see handoff below |
+| RM-001 | Implemented; container validation pending | Local branch `feature/rm-001-bootstrap`; see handoff below |
 | RM-002 | Planned | — |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
