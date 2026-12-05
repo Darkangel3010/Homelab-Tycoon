@@ -1,0 +1,10 @@
+{
+  "id": "org.homelab-tycoon.locale.de",
+  "version": "1.0.0",
+  "locale": "de",
+  "name": "Deutsch",
+  "canonical": false,
+  "compatibility": { "api": "v1" },
+  "author": "Homelab Tycoon contributors"
+}
+

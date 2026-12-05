@@ -1,0 +1,11 @@
+{
+  "app": { "title": "Homelab Tycoon" },
+  "settings": { "language": "Sprache" },
+  "language": { "en": "Englisch", "de": "Deutsch" },
+  "api": {
+    "status_loading": "API-Status wird geprüft…",
+    "status_healthy": "API ist bereit ({{version}})."
+  },
+  "errors": { "api_unavailable": "Die API ist nicht verfügbar." }
+}
+

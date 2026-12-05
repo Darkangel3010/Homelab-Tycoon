@@ -1,0 +1,25 @@
+from collections.abc import Awaitable, Callable
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+
+from app.api.routes import router
+from app.db.session import close_database
+
+app = FastAPI(title="Homelab Tycoon API", version="0.1.0", openapi_url="/api/v1/openapi.json")
+app.include_router(router)
+
+
+@app.middleware("http")
+async def add_request_id(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.headers.get("X-Request-ID", str(uuid4()))
+    return response
+
+
+@app.on_event("shutdown")
+async def shutdown() -> None:
+    await close_database()
+
