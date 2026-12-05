@@ -2,7 +2,9 @@ name: homelab-tycoon
 
 services:
   postgres:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    build:
+      context: ./deployment/docker
+      dockerfile: postgres.Dockerfile
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-homelab_tycoon}
       POSTGRES_USER: ${POSTGRES_USER:-homelab}
@@ -16,7 +18,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   valkey:
-    image: valkey/valkey:8.0.13-alpine@sha256:b23de67413bb65ba0f5b8305b4da0826150c5812dfa37af293524396dfd6c8fa
+    build:
+      context: ./deployment/docker
+      dockerfile: valkey.Dockerfile
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]

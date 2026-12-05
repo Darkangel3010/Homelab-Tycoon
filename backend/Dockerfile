@@ -1,10 +1,18 @@
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.13-alpine3.24@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+
+RUN apk add --no-cache \
+    busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libexpat=2.11.0-r0 zlib=1.4-r0
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.lock ./
-RUN pip install --no-cache-dir --requirement requirements.lock
-COPY . .
-RUN useradd --system --create-home appuser && chown -R appuser:appuser /app
+RUN pip install --no-cache-dir --only-binary=:all: --requirement requirements.lock \
+    && pip check \
+    && python -m pip uninstall --yes pip
+COPY alembic.ini ./
+COPY app ./app
+COPY migrations ./migrations
+RUN addgroup -S appuser && adduser -S -G appuser appuser
 USER appuser
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
