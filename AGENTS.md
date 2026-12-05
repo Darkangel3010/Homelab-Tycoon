@@ -2,7 +2,7 @@
 
 ## Read before working
 
-Follow `docs/DEVELOPMENT.md` (DEV-001–DEV-030) and the approved product specifications in `docs/`: GAME_DESIGN.md, SIMULATION.md, ARCHITECTURE.md, DATA_MODEL.md, API.md, UI_DESIGN.md, and MVP.md / ROADMAP.md once available. Read applicable ADRs. Preserve immutable requirement IDs. If specifications conflict materially, document the conflict and request a decision; do not silently choose a new product direction.
+Follow `docs/DEVELOPMENT.md` (DEV-001–DEV-030) and the approved product specifications in `docs/`: GAME_DESIGN.md, SIMULATION.md, ARCHITECTURE.md, DATA_MODEL.md, API.md, UI_DESIGN.md, and MVP.md / ROADMAP.md. Read `docs/SPECIFICATION.md` for precedence, `docs/REQUIREMENTS.md` for traceability and `docs/PROGRESS.md` for the current handoff. Read applicable ADRs. Preserve immutable requirement IDs. If specifications conflict materially, document the conflict and request a decision; do not silently choose a new product direction.
 
 ## Work autonomously within the assigned milestone
 
