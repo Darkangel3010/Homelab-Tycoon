@@ -1,5 +1,6 @@
 """Validate data-only locale packs against the canonical English resource."""
 
+import ast
 import json
 import re
 import sys
@@ -7,8 +8,33 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCALES = ROOT / "content-packs" / "locales"
 PLACEHOLDER = re.compile(r"{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}")
+TRANSLATION_CALL = re.compile(r"(?<![\w$])t\s*\(")
+LITERAL_KEY = re.compile(r"""\s*(['"])([a-z][a-z0-9_.]*)\1\s*(?=[,)])""")
+
+
+def application_keys(root: Path) -> set[str]:
+    keys: set[str] = set()
+    for path in (root / "frontend" / "src").rglob("*"):
+        if path.suffix not in {".ts", ".tsx"}:
+            continue
+        source = path.read_text(encoding="utf-8")
+        for call in TRANSLATION_CALL.finditer(source):
+            literal = LITERAL_KEY.match(source, call.end())
+            if literal is None:
+                raise ValueError(f"{path}: translation calls must use literal keys")
+            keys.add(literal[2])
+    for path in (root / "backend" / "app").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.keyword) or node.arg != "message_key":
+                continue
+            if not isinstance(node.value, ast.Constant) or not isinstance(
+                node.value.value, str
+            ):
+                raise ValueError(f"{path}: API message_key must be a string literal")
+            keys.add(node.value.value)
+    return keys
 
 
 def flatten(value: dict[str, Any], prefix: str = "") -> dict[str, str]:
@@ -17,10 +43,10 @@ def flatten(value: dict[str, Any], prefix: str = "") -> dict[str, str]:
         path = f"{prefix}.{key}" if prefix else key
         if isinstance(child, dict):
             flat.update(flatten(child, path))
-        elif isinstance(child, str):
+        elif isinstance(child, str) and child.strip():
             flat[path] = child
         else:
-            raise ValueError(f"{path} must be a string or object")
+            raise ValueError(f"{path} must be a non-empty string or object")
     return flat
 
 
@@ -32,10 +58,16 @@ def read_json(path: Path) -> dict[str, Any]:
     return parsed
 
 
-def validate() -> list[str]:
+def validate(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
-    canonical = flatten(read_json(LOCALES / "en" / "common.json"))
-    for locale_dir in sorted(path for path in LOCALES.iterdir() if path.is_dir()):
+    locale_root = root / "content-packs" / "locales"
+    canonical = flatten(read_json(locale_root / "en" / "common.json"))
+    missing_english = application_keys(root) - canonical.keys()
+    if missing_english:
+        errors.append(f"en: missing application keys {sorted(missing_english)}")
+    if not (locale_root / "de").is_dir():
+        errors.append("de: missing official locale pack")
+    for locale_dir in sorted(path for path in locale_root.iterdir() if path.is_dir()):
         manifest = read_json(locale_dir / "manifest.json")
         content = flatten(read_json(locale_dir / "common.json"))
         if manifest.get("locale") != locale_dir.name or not re.fullmatch(
@@ -62,6 +94,11 @@ def validate() -> list[str]:
         for key in canonical.keys() & content.keys():
             source = set(PLACEHOLDER.findall(canonical[key]))
             translated = set(PLACEHOLDER.findall(content[key]))
+            remainder = PLACEHOLDER.sub("", content[key])
+            if "{{" in remainder or "}}" in remainder:
+                errors.append(
+                    f"{locale_dir.name}: invalid placeholder syntax for {key}"
+                )
             if source != translated:
                 errors.append(f"{locale_dir.name}: placeholders differ for {key}")
     return errors

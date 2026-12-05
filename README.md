@@ -34,13 +34,13 @@ npx playwright install chromium
 npx playwright test
 ```
 
-Set `FRONTEND_URL` for a non-default frontend port. CI also audits the locked frontend and Python dependencies.
+Set `FRONTEND_URL` for a non-default frontend port. CI also audits the locked frontend and Python dependencies. After pulling and building the four Compose images, run `bash scripts/scan-compose-images.sh` with Trivy 0.77.0 and jq installed. The scan reports every severity and fails on high or critical findings or scanner errors. Pass the same Compose project options used for the build if you used a non-default project name.
 
 The environment uses development-only credentials from `.env.example`; set unique deployment secrets outside version control for any non-development installation. PostgreSQL contains authoritative state; Valkey is rebuildable cache and coordination infrastructure only.
 
 ## Localization and content packs
 
-`content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the official German pack. To add a locale, copy the English directory to a new locale directory, update the manifest's ID, locale, name, author, version and canonical flag, then translate `common.json`. Run `make check-locales` and rebuild the frontend to include the pack. Missing community translations fall back to English. The bootstrap includes build-time pack discovery. Post-build pack installation is scheduled for RM-017.
+`content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the official German pack. To add a locale, copy the English directory to a new locale directory, update the manifest's ID, locale, name, author, version and canonical flag, then translate `common.json`. Run `make check-locales` and rebuild the frontend to include the pack. Use literal keys in frontend `t(...)` calls and backend API `message_key=` arguments so validation can compare them with English. Missing community translations fall back to English. The bootstrap includes build-time pack discovery. Post-build pack installation is scheduled for RM-017.
 
 ## Project governance
 

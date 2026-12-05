@@ -29,6 +29,8 @@ app.include_router(router)
 async def add_request_id(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
+    request_id = str(uuid4())
+    request.state.request_id = request_id
     response = await call_next(request)
-    response.headers["X-Request-ID"] = request.headers.get("X-Request-ID", str(uuid4()))
+    response.headers["X-Request-ID"] = request_id
     return response

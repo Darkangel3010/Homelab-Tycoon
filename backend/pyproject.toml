@@ -21,7 +21,7 @@ testpaths = ["tests"]
 addopts = "--strict-markers -q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-pythonpath = ["."]
+pythonpath = [".", ".."]
 
 [tool.ruff]
 target-version = "py312"
@@ -40,4 +40,3 @@ python_version = "3.12"
 strict = true
 files = ["app"]
 exclude = ["migrations"]
-

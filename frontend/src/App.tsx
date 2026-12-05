@@ -8,6 +8,7 @@ export function App(): JSX.Element {
   const { i18n, t } = useTranslation();
   const [status, setStatus] = useState<ServiceStatus>();
   const [error, setError] = useState(false);
+  const officialLanguageNames = { en: t("language.en"), de: t("language.de") };
 
   useEffect(() => {
     void fetchSystemStatus()
@@ -34,7 +35,7 @@ export function App(): JSX.Element {
         >
           {locales.map(({ locale, name }) => (
             <option key={locale} value={locale}>
-              {t(`language.${locale}`, { defaultValue: name })}
+              {locale === "en" || locale === "de" ? officialLanguageNames[locale] : name}
             </option>
           ))}
         </select>

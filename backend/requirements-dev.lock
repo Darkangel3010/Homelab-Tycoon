@@ -16,4 +16,3 @@ pytest-asyncio==1.5.0
 rich==15.0.0
 ruff==0.9.6
 stevedore==5.10.0
-
