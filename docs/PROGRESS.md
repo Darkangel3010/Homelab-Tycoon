@@ -43,4 +43,4 @@ Executed successfully: `python3 scripts/validate_locales.py`; `cd frontend && np
 
 Limitations: the host supplies Python 3.14, while the repository targets Python 3.12–3.13 because Bandit 1.8.3 is incompatible with Python 3.14. The Compose image uses Python 3.13. Container build was started but did not complete because dependency downloads from the image build exceeded the execution window, so Compose startup, migration and live HTTP validation remain required owner/next-session checks. No secrets were committed.
 
-Commit: pending local commit after final review of this handoff.
+Commit: `18a6b05436ff263f6fa797296696c117eb2cca04` (`feat(bootstrap): initialize project foundation`).
