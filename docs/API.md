@@ -1,6 +1,8 @@
 # Homelab Tycoon — API Design
 
-**Version:** 0.1.0  
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
+**Version:** 1.0.0  
 **Status:** Approved design decisions; endpoint names and payloads are illustrative, not frozen contracts.  
 **Related documents:** `GAME_DESIGN.md`, `SIMULATION.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`.
 
@@ -36,12 +38,15 @@ Use appropriate HTTP status codes and a consistent machine-readable error envelo
 {
   "error": {
     "code": "HARDWARE_INCOMPATIBLE",
-    "message": "CPU socket does not match mainboard.",
+    "message_key": "errors.hardware_incompatible",
+    "message_params": {"required_socket": "NC-400", "actual_socket": "NC-200"},
     "details": {"required_socket": "NC-400", "actual_socket": "NC-200"},
     "request_id": "req-008421"
   }
 }
 ```
+
+Stable codes drive program logic. Resolve message_key with named message_params at the presentation boundary using DEV-022; optional human-readable fallback must come from the canonical English translation resource, never hardcoded prose. Details remain structured and must not disclose secrets.
 
 ### API-005 — Asynchronous game actions
 
@@ -151,6 +156,8 @@ Expose `/litebox/sites`, `/litebox/racks`, `/litebox/devices`, `/litebox/interfa
 ### API-023 — LiteWatch
 
 Expose monitoring targets and intervals, current and historic metrics, alerts, escalations, logs, fictional HTVE vulnerabilities, patch status, maintenance windows and public status pages. Monitoring visibility is limited to discovered or authorized information, not hidden simulation truth.
+
+Status-page management uses authorized player endpoints; viewing uses the audience-specific projection in DM-046/UI-041. Only explicitly external-public pages use unauthenticated public routes when enabled. Apply per-page and per-service authorization, revocation and cache isolation. Basic MVP scope is specified in MVP-028.
 
 ### API-024 — LiteVault
 

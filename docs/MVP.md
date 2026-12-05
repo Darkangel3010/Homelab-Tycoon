@@ -1,6 +1,8 @@
 # Homelab Tycoon — Minimum Viable Product
 
-**Version:** 0.1.0  
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
+**Version:** 1.0.0  
 **Status:** Approved planning baseline; implementation and acceptance pending  
 **Location:** `docs/MVP.md`
 
@@ -22,9 +24,11 @@ Use the agreed production-oriented architecture: Python/FastAPI backend, React/T
 
 Support multiple isolated worlds on one installation, including persistent main worlds, private worlds and development/test worlds. World operators can configure simulation speed, difficulty and starting technology era. Persist progress across sessions and restarts. Cross-world and cross-server transfers are deferred; maintain world-scoped identity and ownership boundaries.
 
+Developer/test fixtures are required; the full player-facing unlimited-funds sandbox is deferred (SIM-050).
+
 ## MVP-004 — Starting scenario
 
-The proposed classic start is technology year 2000, 2,500 units of fictional currency and a 56 kbit/s internet connection. Provide a used desktop computer, small switch, modem, several cables, private residential space and electricity. Operators may select later starting eras. Starting assets and values are versioned balancing data, not hard-coded constants. The starting scenario must permit a viable progression path to paid services.
+The proposed classic start is technology year 2000, 2,500 units of fictional currency and a 56 kbit/s internet connection. Provide a used desktop computer, small switch, modem, several cables, private residential space and electricity. Operators may select other supported starting eras, including an illustrative 1998 start, provided compatible starting content exists. Starting assets and values are versioned balancing data, not hard-coded constants. The starting scenario must permit a viable progression path to paid services.
 
 ## MVP-005 — Hardware catalog
 
@@ -63,6 +67,8 @@ Provide fictional desktop, Linux-like server, network, firewall, storage and hyp
 
 Provide web hosting, DNS, DHCP, mail, FTP/SFTP, file sharing, databases, SSH and backup. Services consume simulated resources and depend on correctly configured hardware, networking and operating systems. Their availability must reflect failures, resource constraints and configuration errors. All service traffic and credentials are virtual unless an explicitly approved external game API integration is involved.
 
+Include basic virtual domain search, registration, renewal, expiry and DNS delegation through NPC registrars (GD-053, DM-020, API-034). Advanced registrar businesses, resale, transfers and DNSSEC are deferred.
+
 ## MVP-010 — Virtual terminal
 
 Provide an interactive simulated shell with command history, tab completion and localized manpages. Support relevant commands such as uptime, df, ping and service management commands appropriate to the installed OS and technology era. Outputs reflect actual simulated state; modern commands must not appear in incompatible historical systems. Commands never execute on the real host. GUI and terminal actions share authorization and game rules.
@@ -78,6 +84,8 @@ Provide inventory, sites, racks, cabling, topology, IPv4/IPv6 IPAM, VLANs, ASN m
 ## MVP-013 — LiteWatch Core
 
 Provide ping, port and service checks, CPU/RAM/storage metrics, basic logs, thresholds and alerts. Monitoring must depend on configured checks and visibility, not omniscient access to simulation state. Support meaningful degraded and unreachable states and link alerts to incidents.
+
+Include a basic fictional HTVE vulnerability overview and patch status for discovered/authorized software, with available simulated updates. Advanced security analytics and exploit simulation are excluded.
 
 ## MVP-014 — LiteVault and LiteOps Core
 
@@ -138,6 +146,8 @@ Provide a first version of The Daily Packet with simulated technology releases, 
 ## MVP-028 — User interface and localization
 
 Prioritize Lite and Standard rendering modes, dark/light themes, responsive design, keyboard-only core workflows, configurable shortcut mappings with conflict detection, customizable dashboards, 2D racks, interactive topology, world map shipment tracking, virtual terminal and manpages, and PWA installation. English is the complete reference language, German is official and Swabian (`swg`) is the first planned community pack. Use translation keys for all authored player-facing application text, with English fallback and independently installable packs. Preserve technical commands and player-authored content. Immersive 3D is deferred.
+
+Include basic status pages with current state and availability history and the five visibility levels in UI-041 and DM-046. External publication is opt-in and operator-enabled, with sanitized projections and revocation. Advanced customization and reporting are deferred. The Swabian pack is planned; complete English and German and a working independent pack mechanism are release requirements.
 
 ## MVP-029 — Provisional performance targets
 

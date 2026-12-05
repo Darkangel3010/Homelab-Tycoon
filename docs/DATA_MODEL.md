@@ -1,6 +1,8 @@
 # Homelab Tycoon — Data Model Specification
 
-Version: 0.1.0 | Status: Approved logical design; physical schema pending
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
+Version: 1.0.0 | Status: Approved logical design; physical schema pending
 
 This document consolidates DM-001 through DM-050. It complements [Game Design](GAME_DESIGN.md), [Simulation](SIMULATION.md), and [Architecture](ARCHITECTURE.md). It describes logical entities and invariants, not a requirement to implement every feature in the MVP. Entity names are illustrative; SQL tables, indexes, precise field types and migration ordering remain to be designed.
 
@@ -172,6 +174,8 @@ Model playbooks, blueprints, configuration templates, dashboards, workflows and 
 ### DM-046 — Public profiles and status pages
 Publish only explicitly approved fields through read-only public views, e.g. status.homelab-tycoon.net/asgard-dc and profile.homelab-tycoon.net/racknerd. Public pages identify the data as simulated. Internal addresses, secrets, private tickets and confidential customer data are excluded. Authorization and publication rules apply server-side.
 
+Model status page, page-service membership, visibility policy and explicit authorized audience grants. Visibility levels: Private (creator), Internal (authorized company staff), Restricted (selected customers/partners), World Public (members of that world), External Public (anonymous visitors only when operator-enabled). Enforce page and service rules together; the more restrictive rule wins. Use sanitized external projections and invalidate access and caches on revocation. Multiple pages per company are allowed.
+
 ### DM-047 — History and time series
 Separate current state, aggregated metrics and durable events. Aggregate CPU/RAM and energy time series according to SIM-048; retain financial postings, hardware history, important events, configuration revisions and season results independently. Precise retention and indexing policies remain open.
 
@@ -180,6 +184,8 @@ Retire or archive gameplay records when historical references must remain valid.
 
 ### DM-049 — Integrity
 Enforce world isolation, valid ownership, unique serial identities, nonconflicting public address allocations, exclusive resource reservations, single physical placement and atomic financial transactions. Use database constraints where possible and transactional backend validation for cross-record rules. Prevent race conditions under concurrent purchases or configuration updates.
+
+Hierarchical public-prefix delegation is permitted within its parent allocation; conflicting independent allocations are prohibited. No ordinary cross-world references or transfers. ARC-051 defines a future controlled migration boundary, not a relaxation of runtime isolation.
 
 ### DM-050 — Schema evolution
 Use Alembic for database migrations. Version catalog schemas, content packs and balancing profiles separately. Support updates to existing worlds without requiring a reset. Test migration and restoration before production rollout; preserve stable identities and historical references.

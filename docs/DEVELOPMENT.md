@@ -1,8 +1,10 @@
 # Homelab Tycoon — Development Standards
 
-Version: 0.1.0 | Status: approved planning baseline
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
 
-This specification defines the development workflow and quality requirements. GAME_DESIGN.md, SIMULATION.md, ARCHITECTURE.md, DATA_MODEL.md, API.md and UI_DESIGN.md define product behavior. MVP.md and ROADMAP.md will define delivery scope. Examples and proposed tool choices are not commitments to implement deferred features in the MVP.
+Version: 1.0.0 | Status: approved planning baseline
+
+This specification defines the development workflow and quality requirements. GAME_DESIGN.md, SIMULATION.md, ARCHITECTURE.md, DATA_MODEL.md, API.md and UI_DESIGN.md define product behavior. MVP.md and ROADMAP.md define delivery scope and sequence; SPECIFICATION.md defines precedence. Examples and proposed tool choices are not commitments to implement deferred features in the MVP.
 
 ## DEV-001 — Source of truth
 Read the relevant specifications before implementation. Preserve decision IDs and approved behavior. Implementation details and compatible libraries may be chosen autonomously; do not silently remove, simplify or fundamentally change approved mechanics or architecture. Document contradictions and proposed changes; obtain approval for material deviations.
@@ -125,4 +127,4 @@ Persist milestone progress, implemented IDs, changed components, actual test com
 Before owner review, demonstrate requirements met, relevant automated tests and security checks passed, tenant isolation verified, migrations tested if applicable, documentation and decision tracking updated, no known critical defects and local commits created. Report any checks not run and why; unresolved mandatory checks block acceptance. Project owners retain final review, merge, push and release authority.
 
 ## Cross-document review notes
-Integrate GD-061 (Education Mode) and ARC-051 (World Migration and clan transfer) during final review; both remain future features. Reconcile localization rules with API error contracts, content catalogs, UI help and simulated CLI. Preserve existing decision IDs. This document does not modify any other specification or define MVP scope.
+GD-061 and ARC-051 are integrated in their respective specifications and remain future features. API error keys and parameters follow DEV-022. Maintain REQUIREMENTS.md and PROGRESS.md after each milestone. Preserve existing decision IDs; this document does not independently expand MVP scope.

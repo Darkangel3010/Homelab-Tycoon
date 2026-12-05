@@ -1,6 +1,8 @@
 # Homelab Tycoon — Development Roadmap
 
-**Version:** 0.1.0  
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
+**Version:** 1.0.0  
 **Status:** Approved planning baseline; implementation pending  
 **Target release:** v0.1.0 MVP
 
@@ -116,6 +118,8 @@ Implement web, mail, DNS, file, database and other MVP services; VMs, virtual ne
 
 **Acceptance:** Services respond through the virtual network; resource constraints and dependency failures affect them; VM and storage operations preserve integrity; backup and restore are tested.
 
+Include basic virtual domain search, registration, renewal, expiry and DNS delegation; verify tenant isolation and that no real DNS changes occur.
+
 ## Phase C — Management
 
 ### RM-011 — LiteBox & LiteWatch
@@ -127,6 +131,8 @@ Complete core inventory, racks, IPAM, topology, hardware history and capacity vi
 **Deliverable:** Players can document and monitor their infrastructure centrally.
 
 **Acceptance:** Inventory and topology reflect actual authorized resources; configured checks detect failures; alarms and metrics are scoped; monitoring does not reveal undiscovered infrastructure state.
+
+Include basic status-page data and audience-filtered projections; finalize page management and visibility controls in RM-017. Test basic HTVE and patch status for authorized installations.
 
 ### RM-012 — LiteVault & LiteOps
 
@@ -196,6 +202,8 @@ Complete keyboard-only operation of core gameplay, customizable shortcuts and co
 
 **Acceptance:** Core end-to-end workflows work without a mouse and on small screens; shortcut conflicts are handled; missing translations fall back to English; a community pack can be added without source changes; no player-facing application prose is hardcoded (technical tokens and player content are exceptions).
 
+Complete status-page management, all five visibility levels, external opt-in and revocation tests per MVP-028. Complete English/German and demonstrate independently installable packs; full Swabian translation is planned, not a release blocker.
+
 ### RM-018 — Balancing & Performance
 
 **Dependencies:** RM-016, RM-017.
@@ -245,4 +253,4 @@ Release numbers, ordering and detailed implementation scope for these expansions
 
 Track milestone status as Planned, In Progress, Blocked, Ready for Review or Accepted. Record requirement IDs, changed components, actual test results, open defects, limitations and the next milestone in repository documentation. No milestone is accepted merely because its code exists.
 
-Before implementation, perform the agreed cross-document review, integrate GD-061 and ARC-051 into their respective specifications, check MVP boundaries and dependency consistency, and prepare the Codex start prompt. The roadmap does not authorize implementation, publishing or remote Git changes by itself.
+Before implementation, verify maintainer adoption of SPECIFICATION.md, REQUIREMENTS.md and PROGRESS.md and the reconciled GD-061/ARC-051 baseline. Start RM-001 only when assigned by the maintainer. The roadmap does not authorize implementation, publishing or remote Git changes by itself.

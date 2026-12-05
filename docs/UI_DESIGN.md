@@ -1,6 +1,8 @@
 # Homelab Tycoon — UI Design Specification
 
-**Version:** 0.1.0  
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
+**Version:** 1.0.0  
 **Status:** Approved design decisions; implementation details and examples remain provisional.  
 **Scope:** UI-001–UI-050  
 **Related documents:** GAME_DESIGN.md, SIMULATION.md, ARCHITECTURE.md, DATA_MODEL.md, API.md

@@ -1,10 +1,12 @@
 # Homelab Tycoon — Simulation Design Document
 
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
 > Complexity in gameplay, simplicity in implementation.
 
 | Document | Value |
 |---|---|
-| Version | 0.1.0 |
+| Version | 1.0.0 |
 | Status | Pre-production design baseline |
 | Project | [Homelab Tycoon](https://github.com/Darkangel3010/Homelab-Tycoon) |
 | Related specification | [GAME_DESIGN.md](GAME_DESIGN.md) |
@@ -43,6 +45,8 @@ These intervals are not accuracy guarantees. SLA durations and task completion m
 Distinguish wall-clock time, simulation time for operational/economic processes, and technology time for the global product timeline. The persistent main world advances while players are offline. Speed worlds use configurable multipliers; a fivefold speed does not require fivefold polling frequency. Technology advances on a global schedule augmented by research and milestones, with era-compatible hardware and software catalogues (GD-012, GD-013, GD-028). New players enter the current world era.
 
 Proposed main-world technology pace: one technology year per 14 real days, starting at an illustrative 1998-equivalent era. Thus 2000 follows after 28 days, 2010 after 168 days, 2020 after 308 days, and 2040 after 588 days. This pace is adjustable. A 30-minute simulated delivery would take 6 real minutes at 5× speed; the exact relationship between billing periods and world clocks requires balancing. Technology years are not literal hardware operating hours.
+
+MVP-004 proposes 2000 as the classic start; 1998 is an alternative illustrative era. Both require compatible starting content and are configurable; the clock example above is not a mandated default.
 
 ### SIM-004 — Persistence and recovery [MVP]
 
@@ -253,6 +257,8 @@ Provide a separate operator interface for real server health, simulation load, e
 ### SIM-050 — Sandbox worlds [Later]
 
 Provide isolated test worlds with unlimited virtual funds, selectable technology era, manual fault injection, adjustable speed and pause. Sandbox results do not affect public leaderboards, main-world economy or seasonal rewards. Players may experiment with designs before deploying them in production worlds. Developers can use controlled scenarios for integration and regression tests. Isolation and data-copy rules must prevent resource or financial transfer into competitive worlds.
+
+MVP includes isolated developer/test worlds and private worlds (MVP-003, DEV-014). The richer player-facing resettable sandbox, unlimited funds and fault-injection product are deferred; development fixtures must never affect competitive worlds.
 
 ## 11. Cross-cutting invariants and test scenarios
 

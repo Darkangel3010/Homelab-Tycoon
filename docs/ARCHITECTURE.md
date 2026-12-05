@@ -1,10 +1,12 @@
 # Homelab Tycoon — Software Architecture Specification
 
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
 > Complexity in gameplay, simplicity in implementation.
 
 | Document | Value |
 |---|---|
-| Version | 0.1.0 |
+| Version | 1.0.0 |
 | Status | Pre-production architecture baseline |
 | Project | [Homelab Tycoon](https://github.com/Darkangel3010/Homelab-Tycoon) |
 | Related specifications | [GAME_DESIGN.md](GAME_DESIGN.md), [SIMULATION.md](SIMULATION.md) |
@@ -12,7 +14,7 @@
 
 ## 1. Scope and conventions
 
-This document consolidates the 50 architecture decisions agreed during planning. ARC identifiers are stable. The architecture supports the long-term game vision without requiring all capabilities in the first release. Specific package versions, physical deployment capacity, data schemas, endpoint contracts, numerical limits and release milestones remain subject to subsequent design and validation. Proposed implementation details below are not claims of existing functionality. The server is authoritative; presentation, simulated infrastructure and real hosting infrastructure are separate concerns. All monetary values and infrastructure managed by players are virtual.
+This document consolidates the 51 architecture decisions agreed during planning. ARC identifiers are stable. The architecture supports the long-term game vision without requiring all capabilities in the first release. Specific package versions, physical deployment capacity, data schemas, endpoint contracts, numerical limits and release milestones remain subject to subsequent design and validation. Proposed implementation details below are not claims of existing functionality. The server is authoritative; presentation, simulated infrastructure and real hosting infrastructure are separate concerns. All monetary values and infrastructure managed by players are virtual.
 
 ## 2. Architectural foundations
 
@@ -171,7 +173,7 @@ Initially one worker can handle multiple responsibilities. Split by measured wor
 
 ### ARC-011 — World isolation
 
-Every world has a stable world ID and separate simulation state, clocks, economy, companies, catalogs/configuration and rankings as appropriate. Accounts and permitted cross-world profile achievements may be shared within an installation. Main, speed and sandbox worlds do not exchange money or equipment. Initially use one database instance with strict world-scoped queries and constraints; support separate deployments later. No mandatory account federation across independent self-hosted installations.
+Every world has a stable world ID and separate simulation state, clocks, economy, companies, catalogs/configuration and rankings as appropriate. Accounts and permitted cross-world profile achievements may be shared within an installation. Main, speed and sandbox worlds do not exchange money or equipment during ordinary gameplay. Only the future controlled migration exception in ARC-051 may move eligible assets between compatible worlds; sandbox/speed wealth must never enter the main economy. Initially use one database instance with strict world-scoped queries and constraints; support separate deployments later. No mandatory account federation across independent self-hosted installations.
 
 ### ARC-012 — Authentication and optional SSO
 
@@ -282,6 +284,8 @@ Ship English and German first. English is the default fallback. Allow language c
 
 Use per-language, per-domain resources such as `locales/en/common.json`, `hardware.json`, `networking.json`, `economy.json`, `tickets.json` and matching `de` files. Include NPC-generated tickets, tutorials, achievements, events and The Daily Packet through translation keys and parameters where applicable. CI checks missing keys and invalid placeholders. User-authored chat, names and arbitrary free text are not automatically translated by this mechanism.
 
+DEV-022 governs all authored player-visible prose, including localized catalog records and CLI documentation. Independently installable data-only packs and English fallback are required by MVP-028.
+
 ### ARC-029 — Theme system
 
 Centralize design tokens and theme variables. Plan light, dark, classic terminal, cyberpunk and high-contrast variants. Ensure readable text and status indicators that do not rely solely on color. Cosmetic themes never affect resource capacity, availability or competitive advantage.
@@ -322,7 +326,7 @@ Provide a protected initial setup wizard for administrator creation, world name,
 
 ### ARC-036 — Release channels
 
-Publish container images through GHCR. Plan `stable`, `beta` and `nightly` channels. Stable deployment should use a pinned version or digest where reproducibility matters. Beta and nightly builds are intended for testing, not automatic production upgrades. Define compatibility and migration notes with releases.
+Publish container images through GHCR. Plan `nightly`, `alpha`, `beta`, `rc` and `stable` channels (DEV-018). Stable deployment should use a pinned version or digest where reproducibility matters. Beta and nightly builds are intended for testing, not automatic production upgrades. Define compatibility and migration notes with releases.
 
 ### ARC-037 — Server configuration
 
@@ -340,7 +344,7 @@ Use database transactions, targeted locks and version checks to prevent conflict
 
 ### ARC-040 — Atomic transactions
 
-A hardware purchase validates funds and availability, reserves stock, debits the account, creates the order and schedules delivery as one atomic business operation with a durable task/outbox record. Failure leaves no partial purchase. Use idempotency keys or equivalent durable command identity for retries. Keep monetary quantities in exact decimal or integer minor units, not binary floating point (proposed implementation convention). External notifications occur after commit and cannot undo a purchase merely because delivery fails.
+A hardware purchase validates funds and availability, reserves stock, debits the account, creates the order and schedules delivery as one atomic business operation with a durable task/outbox record. Failure leaves no partial purchase. Use idempotency keys or equivalent durable command identity for retries. Persist monetary quantities as integer minor units with explicit currency and precision (DM-001); use exact arithmetic and documented rounding, never binary floating point for settlement. External notifications occur after commit and cannot undo a purchase merely because delivery fails.
 
 ### ARC-041 — Cache strategy
 
@@ -404,6 +408,12 @@ Prepare optional modules for security/hacking gameplay, energy infrastructure, m
 ### ARC-050 — Versioned balancing profiles
 
 Centralize and version prices, power profiles, wear/failure probabilities, delivery durations, NPC behaviour, start capital, research speed and economic multipliers. Operators can select or create validated profiles without modifying code. Audit changes and identify the active version in simulation diagnostics. Define whether changes affect existing contracts/tasks or only new actions; avoid retroactive economic changes without explicit rules. Use reproducible simulation tests to assess balancing changes before deployment.
+
+### ARC-051 — Controlled world migration and clan transfers [Later]
+
+Support opt-in migration between compatible worlds, including across consenting independent installations where trust and compatibility are established. Preserve immutable identities where safe, player profile, eligible achievements, skills and certifications. Private wealth, companies, hardware and contracts require explicit eligibility, ownership, consent and compatibility checks. Reassign or validate public IPs, ASNs and domains against target registries; rankings remain world-local. Group/clan transfers must account for shared ownership, dependencies and consent of affected partners.
+
+Validate technology era, world rules, economy and content versions, cooldowns and destination capacity before committing. Never allow sandbox or speed-world wealth into the main economy. Use a durable, authenticated, replay-safe export/import protocol with migration IDs, source fencing, destination staging and reconciliation; do not activate both copies. Failed or uncertain transfers must remain recoverable without duplication or loss. No mandatory federation or automatic trust of independent servers. Exact protocol and policies remain future design work. MVP only preserves world boundaries and stable identities; no transfer endpoints or machinery are required.
 
 ## 10. Cross-cutting acceptance scenarios (proposed)
 

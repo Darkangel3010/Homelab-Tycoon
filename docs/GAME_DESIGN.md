@@ -1,10 +1,12 @@
 # Homelab Tycoon — Game Design Document
 
+Specification baseline v1.0 — see [SPECIFICATION.md](SPECIFICATION.md) for scope precedence and review status.
+
 > Start in your basement. Build your infrastructure. Become the cloud.
 
 | Document | Value |
 |---|---|
-| Version | 0.1.0 |
+| Version | 1.0.0 |
 | Status | Pre-production design baseline |
 | Date | 2026-12-04 |
 | Project | [Homelab Tycoon](https://github.com/Darkangel3010/Homelab-Tycoon) |
@@ -299,6 +301,8 @@ Free self-hosting and a free-to-play official world; voluntary donations permitt
 
 Virtual TLDs, registries, registration/renewal, transfers, resale, nameservers, DNSSEC and expiry. Domain registrars/resellers can be a specialization. Virtual domains are isolated from real DNS; registering one in-game does not acquire a real domain.
 
+Basic domain search, registration, renewal, expiry and delegation are MVP scope; advanced transfers, resale, DNSSEC and registrar specialization are deferred unless explicitly included by MVP.md.
+
 ### GD-054 — Telephony and communications [Proposed; Later]
 
 Introduce classic telephone services followed by VoIP, SIP trunks, virtual PBX, number management and hosted PBX/UCaaS, billed by usage or seats. Availability follows technology eras.
@@ -319,6 +323,8 @@ Save/share/sell complete infrastructure blueprints with bill of materials, logic
 
 Provide company status pages with current service state, historical availability, incidents and maintenance. Players can opt in to a real, publicly reachable, read-only page without requiring a game account, e.g. `https://status.homelab-tycoon.net/bifrost-cloud/`. A unique company or player slug identifies the page. Publish only explicitly approved simulation data; label it clearly as fictional infrastructure. Separate simulated status pages from actual game-server health. Proposed related public profile URLs: `https://profile.homelab-tycoon.net/racknerd/`. Exact URL routing, visibility controls, moderation and caching are architecture tasks. Public page exposure must never expose private logs, credentials or customer information.
 
+Apply the five visibility levels in UI-041 and DM-046. Basic status publication is included as defined in MVP-028; advanced branding and reporting are later.
+
 ### GD-059 — Physical logistics [Proposed; Core/Later]
 
 Transport hardware and spare parts between locations, maintain inventories and replacement stock, choose delivery services and express options. On-site spares reduce restoration time; delivery durations remain playable rather than real-world multi-day waits. Integrate physical backup transport.
@@ -327,13 +333,17 @@ Transport hardware and spare parts between locations, maintain inventories and r
 
 Optional policies cover defined hardware, natural-event or business interruption losses in return for recurring virtual premiums. Terms can vary with infrastructure quality, loss history, coverage and deductibles. Define exclusions and anti-abuse rules during balancing. Do not turn insurance into a mandatory administrative burden.
 
+### GD-061 — Education Mode [Later]
+
+Offer closed classroom and training worlds using the same authoritative simulation, with teacher-scoped administration, individual and group assignments, reusable scenarios, controlled fault injection, checkpoints and reset, configurable assessment criteria and learning progress. Cover hardware, networking, Linux-like administration, security, virtualization, storage, ITSM, economics and automation. Teachers may manage only assigned learning environments; protect student data and isolate educational economies from competitive worlds. Allow sharing of validated scenario packages and optional future Moodle integration. No separate simulation engine or MVP dependency.
+
 ## 4. Proposed delivery boundaries
 
 These are a planning aid; `MVP.md` will define the accepted implementation scope.
 
 | Horizon | Goal | Illustrative scope |
 |---|---|---|
-| MVP | One complete playable loop | One location, basic catalogue and assembly, era-appropriate router/switch/PC, logical filesystem and OS, simple networking/services, NPC contracts, money, monitoring and incidents, guided and manual interaction, persistent state, basic 3D view |
+| MVP | One complete playable loop | One location, basic catalogue and assembly, era-appropriate router/switch/PC, logical filesystem and OS, simple networking/services, NPC contracts, money, monitoring and incidents, guided and manual interaction, persistent state, 2D rack and topology views; immersive 3D deferred |
 | Core | A connected IT economy | Multiple sites, richer hardware/software, virtualization, backups, LiteBox/LiteWatch, SLAs, KPIs, marketplace, chat, players/companies, automation, world events, Discord, eras |
 | Later | Advanced specializations and endgame | BGP/transit at scale, dynamic firms and acquisitions, seasonal worlds, manufacturing, energy, advanced datacentres, alternative locations, new sectors |
 | Extension | Optional additional mechanics | Consensual security gameplay, air-gapped infrastructure and other separately approved additions |
