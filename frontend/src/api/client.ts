@@ -7,4 +7,3 @@ export async function fetchSystemStatus(): Promise<ServiceStatus> {
   }
   return (await response.json()) as ServiceStatus;
 }
-

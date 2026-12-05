@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
 PYTHON ?= python3.13
+VENV ?= .venv
+VENV_BIN := $(abspath $(VENV))/bin
 
 .PHONY: help bootstrap dev down logs test lint typecheck security format check-locales migrate upgrade
 
@@ -7,8 +9,8 @@ help:
 	@printf '%s\n' 'bootstrap dev down logs test lint typecheck security format check-locales migrate upgrade'
 
 bootstrap:
-	$(PYTHON) -m venv .venv
-	.venv/bin/pip install --requirement backend/requirements-dev.lock
+	$(PYTHON) -m venv "$(VENV)"
+	"$(VENV_BIN)/python" -m pip install --requirement backend/requirements-dev.lock
 	cd frontend && npm ci
 
 dev:
@@ -21,27 +23,27 @@ logs:
 	docker compose logs --follow
 
 test:
-	cd backend && ../.venv/bin/pytest tests
+	cd backend && "$(VENV_BIN)/pytest" tests
 	cd frontend && npm test -- --run
 
 lint:
-	.venv/bin/ruff check backend
+	"$(VENV_BIN)/ruff" check backend scripts
 	cd frontend && npm run lint
 
 typecheck:
-	cd backend && ../.venv/bin/mypy app
+	cd backend && "$(VENV_BIN)/mypy" app
 	cd frontend && npm run typecheck
 
 security:
-	cd backend && ../.venv/bin/bandit --quiet --recursive app
+	cd backend && "$(VENV_BIN)/bandit" --quiet --recursive app
 	gitleaks git --no-banner --redact
 
 format:
-	.venv/bin/ruff format backend
+	"$(VENV_BIN)/ruff" format backend scripts
 	cd frontend && npm run format
 
 check-locales:
-	.venv/bin/python scripts/validate_locales.py
+	"$(VENV_BIN)/python" scripts/validate_locales.py
 
 migrate:
 	docker compose run --rm backend alembic upgrade head

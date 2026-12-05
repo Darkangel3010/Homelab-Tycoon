@@ -14,8 +14,6 @@ services:
       retries: 20
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
 
   valkey:
     image: valkey/valkey:8.0.2-alpine
@@ -25,14 +23,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    ports:
-      - "6379:6379"
 
   backend:
     build:
       context: ./backend
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://homelab:change-me-for-local-development@postgres:5432/homelab_tycoon}
+      DATABASE_URL: >-
+        ${DATABASE_URL:-postgresql+psycopg://homelab:change-me-for-local-development@postgres:5432/homelab_tycoon}
       VALKEY_URL: ${VALKEY_URL:-redis://valkey:6379/0}
     depends_on:
       postgres:
@@ -40,12 +37,16 @@ services:
       valkey:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')
       interval: 5s
       timeout: 3s
       retries: 20
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
 
   frontend:
     build:
@@ -54,9 +55,13 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     ports:
-      - "${FRONTEND_PORT:-5173}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
 
 volumes:
   postgres_data:
-

@@ -35,4 +35,3 @@ async def system_status(response: Response) -> ServiceStatus:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return ServiceStatus(status="unavailable", api_version="v1")
     return ServiceStatus(status="healthy", api_version="v1")
-

@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
@@ -6,7 +7,21 @@ from fastapi import FastAPI, Request, Response
 from app.api.routes import router
 from app.db.session import close_database
 
-app = FastAPI(title="Homelab Tycoon API", version="0.1.0", openapi_url="/api/v1/openapi.json")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await close_database()
+
+
+app = FastAPI(
+    title="Homelab Tycoon API",
+    version="0.1.0",
+    openapi_url="/api/v1/openapi.json",
+    lifespan=lifespan,
+)
 app.include_router(router)
 
 
@@ -17,9 +32,3 @@ async def add_request_id(
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.headers.get("X-Request-ID", str(uuid4()))
     return response
-
-
-@app.on_event("shutdown")
-async def shutdown() -> None:
-    await close_database()
-

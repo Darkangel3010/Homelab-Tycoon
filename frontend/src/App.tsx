@@ -2,21 +2,25 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { fetchSystemStatus, type ServiceStatus } from "./api/client";
+import { locales } from "./i18n/resources";
 
 export function App(): JSX.Element {
   const { i18n, t } = useTranslation();
   const [status, setStatus] = useState<ServiceStatus>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    void fetchSystemStatus().then(setStatus).catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : "errors.api_unavailable");
-    });
+    void fetchSystemStatus()
+      .then(setStatus)
+      .catch(() => {
+        setError(true);
+      });
   }, []);
 
   useEffect(() => {
     document.title = t("app.title");
-  }, [t]);
+    document.documentElement.lang = i18n.resolvedLanguage ?? "en";
+  }, [i18n.resolvedLanguage, t]);
 
   return (
     <main>
@@ -28,14 +32,16 @@ export function App(): JSX.Element {
           value={i18n.language}
           onChange={(event) => void i18n.changeLanguage(event.target.value)}
         >
-          <option value="en">{t("language.en")}</option>
-          <option value="de">{t("language.de")}</option>
+          {locales.map(({ locale, name }) => (
+            <option key={locale} value={locale}>
+              {t(`language.${locale}`, { defaultValue: name })}
+            </option>
+          ))}
         </select>
       </label>
       {status ? <p>{t("api.status_healthy", { version: status.api_version })}</p> : null}
-      {error ? <p role="alert">{t(error)}</p> : null}
+      {error ? <p role="alert">{t("errors.api_unavailable")}</p> : null}
       {!status && !error ? <p>{t("api.status_loading")}</p> : null}
     </main>
   );
 }
-

@@ -4,7 +4,7 @@ Homelab Tycoon is an AGPL-3.0, self-hostable infrastructure simulation. The firs
 
 ## Development quick start
 
-Prerequisites: Docker Engine with Compose, Python 3.12–3.13, Node.js 22.x, and npm.
+Prerequisites are Docker Engine with Compose, Python 3.12–3.13, Node.js 22.12 or newer within the 22.x series, and npm. The default `make bootstrap` uses Python 3.13. Set `PYTHON=python3.12` to select Python 3.12 and use a fresh `VENV` path when changing Python versions.
 
 ```bash
 cp .env.example .env
@@ -13,6 +13,8 @@ make dev
 ```
 
 The frontend is available at `http://localhost:5173`; the API OpenAPI document is at `http://localhost:8000/api/v1/openapi.json`. `make dev` runs database migrations before starting the API. Stop the environment with `make down`.
+
+The web ports bind to loopback. PostgreSQL and Valkey are reachable from the Compose network. `make down` preserves the PostgreSQL volume.
 
 ## Verification
 
@@ -24,11 +26,21 @@ make test
 make security
 ```
 
+`make security` requires Gitleaks on PATH. With the Compose stack running, install Chromium for Playwright and run the live browser smoke test:
+
+```bash
+cd frontend
+npx playwright install chromium
+npx playwright test
+```
+
+Set `FRONTEND_URL` for a non-default frontend port. CI also audits the locked frontend and Python dependencies.
+
 The environment uses development-only credentials from `.env.example`; set unique deployment secrets outside version control for any non-development installation. PostgreSQL contains authoritative state; Valkey is rebuildable cache and coordination infrastructure only.
 
 ## Localization and content packs
 
-`content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the German pack. Locale packs contain data only, declare their own metadata, and are checked for complete keys and matching placeholders by `make check-locales`. The frontend falls back to English.
+`content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the official German pack. To add a locale, copy the English directory to a new locale directory, update the manifest's ID, locale, name, author, version and canonical flag, then translate `common.json`. Run `make check-locales` and rebuild the frontend to include the pack. Missing community translations fall back to English. The bootstrap includes build-time pack discovery. Post-build pack installation is scheduled for RM-017.
 
 ## Project governance
 
