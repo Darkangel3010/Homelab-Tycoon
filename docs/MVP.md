@@ -26,6 +26,8 @@ Support multiple isolated worlds on one installation, including persistent main 
 
 Developer/test fixtures are required; the full player-facing unlimited-funds sandbox is deferred (SIM-050).
 
+REV-013 defines independent platform and per-world enrollment in RM-002. Closing enrollment preserves authorized existing players.
+
 ## MVP-004 — Starting scenario
 
 The proposed classic start is technology year 2000, 2,500 units of fictional currency and a 56 kbit/s internet connection. Provide a used desktop computer, small switch, modem, several cables, private residential space and electricity. Operators may select other supported starting eras, including an illustrative 1998 start, provided compatible starting content exists. Starting assets and values are versioned balancing data, not hard-coded constants. The starting scenario must permit a viable progression path to paid services.

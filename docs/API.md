@@ -30,6 +30,8 @@ Separate Player API (game actions and infrastructure), Public API (opt-in profil
 
 Resolve world, player and ownership context explicitly. Example: `GET /api/v1/worlds/{world_id}/companies/{company_id}/devices`. Private player assets must also be supported. A supplied identifier does not grant access. Validate world membership, ownership, delegated rights and resource relationships on every request.
 
+RM-002 world enrollment uses session-authenticated, world-scoped invitation redemption and membership application endpoints. Session-authenticated mutations require CSRF protection. World-specific administration endpoints enforce the world administrator assignment or platform administrator role. Platform registration is independent. See REV-013 and [Core Platform operations](CORE_PLATFORM.md) for the concrete API.
+
 ### API-004 — Responses and errors
 
 Use appropriate HTTP status codes and a consistent machine-readable error envelope. Clients must not depend on localized message text for control flow.

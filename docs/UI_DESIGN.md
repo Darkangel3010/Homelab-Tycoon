@@ -24,6 +24,8 @@ All modes expose equivalent core actions and information. Graphics quality confe
 ### UI-003 — Main navigation
 Provide a collapsible and customizable navigation area for Dashboard, My Companies, Infrastructure, LiteBox, LiteWatch, LiteVault, LiteOps, Service Desk, Marketplace, Finance, World Map, The Daily Packet, Community, Achievements and Settings. Respect world feature availability, technology era and permissions; explain unavailable functions where useful without revealing hidden content.
 
+RM-002 world selection shows entry, invitation redemption, or application actions according to the server-provided enrollment state. World administration provides localized controls for policy, invitations and application decisions within the administrator’s scope. See REV-013.
+
 ### UI-004 — Global status bar
 Keep active world, simulation date/time, active player/company context, wallet balance, infrastructure availability and open/critical ticket counts readily accessible. Provide entry points for search, terminal, chat, notifications and account settings. Clearly distinguish personal and company balances, and simulated time from real time where relevant.
 

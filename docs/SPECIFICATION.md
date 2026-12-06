@@ -25,6 +25,7 @@ Approved planning direction; package adoption and implementation acceptance rema
 | REV-010 | Basic HTVE and patch status in MVP; advanced security deferred. |
 | REV-011 | Developer/test worlds in MVP; player sandbox later. |
 | REV-012 | Monetary persistence in integer minor units. |
+| REV-013 | RM-002 uses independent platform registration and per-world enrollment policies. Both support public, invitation-only, approval-based and closed modes. A global account retains a separate player identity in each world. See ARC-011–ARC-015, DM-002, API-003 and MVP-003. |
 
 ## Deferred additions
 
@@ -47,4 +48,4 @@ GD-061 Education Mode and ARC-051 World Migration are incorporated into their pr
 
 ## Verification limits
 
-This package applies the approved targeted review resolutions to the available source documents. It is not a full formal consistency proof, implementation review or game test. The maintainer should inspect the diff before adoption. All milestones remain planned.
+This package applies the approved targeted review resolutions to the available source documents. It is not a full formal consistency proof, implementation review or game test. The maintainer should inspect the diff before adoption. Current milestone status is tracked in PROGRESS.md.

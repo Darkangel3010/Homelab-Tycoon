@@ -175,6 +175,8 @@ Initially one worker can handle multiple responsibilities. Split by measured wor
 
 Every world has a stable world ID and separate simulation state, clocks, economy, companies, catalogs/configuration and rankings as appropriate. Accounts and permitted cross-world profile achievements may be shared within an installation. Main, speed and sandbox worlds do not exchange money or equipment during ordinary gameplay. Only the future controlled migration exception in ARC-051 may move eligible assets between compatible worlds; sandbox/speed wealth must never enter the main economy. Initially use one database instance with strict world-scoped queries and constraints; support separate deployments later. No mandatory account federation across independent self-hosted installations.
 
+World enrollment policy is independent of platform registration (REV-013). A world supports public, invitation-only, approval-based and closed enrollment. Closing enrollment blocks new player creation while preserving existing, authorized players. World administrators manage enrollment only in assigned worlds. Platform administrators manage all worlds and delegate world administrator roles. The existing world operator role retains its narrower privileges.
+
 ### ARC-012 — Authentication and optional SSO
 
 Provide built-in username/password accounts and email verification as the baseline. Support TOTP and OpenID Connect as high-priority enhancements, passkeys/WebAuthn later, optional Discord/GitHub login and optional LDAP later. External providers such as Authentik or Keycloak must never be mandatory. A private instance can operate with local users only. External identity linking must not bypass local world or organization permissions.
@@ -191,7 +193,7 @@ Record configuration changes, permission changes, financial transactions, invent
 
 ### ARC-015 — Account security
 
-Hash passwords with Argon2id using maintained implementations. Provide verification and password reset, individually revocable sessions, optional MFA, brute-force protection and rate limits. Support public, invitation-only and manually approved registration. Reset tokens must be short-lived and single-use; do not expose credentials in logs. The exact cookie/token/session strategy, email configuration and first-run enrollment design require later specification.
+Hash passwords with Argon2id using maintained implementations. Provide verification and password reset, individually revocable sessions, optional MFA, brute-force protection and rate limits. Support public, invitation-only, manually approved and closed platform registration. Reset tokens must be short-lived and single-use; do not expose credentials in logs. The exact cookie/token/session strategy, email configuration and first-run enrollment design require later specification.
 
 ### ARC-016 — Versioned REST API
 

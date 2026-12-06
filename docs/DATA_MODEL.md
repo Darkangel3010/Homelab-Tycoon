@@ -14,6 +14,8 @@ Use immutable UUIDs for internal identities, human-readable references for opera
 ### DM-002 — Core entities
 Account represents platform identity; Player represents participation in one world. A player may own private assets and participate in multiple organizations. Companies have independent wallets, locations, infrastructure and contracts. Membership and ownership are separate relationships.
 
+Under REV-013, a platform account keeps one immutable platform UUID. The unique world/account pair identifies participation and has its own player UUID. Invitations and applications bind an account and a world through foreign keys. Enrollment decisions never transfer or reassign player identities.
+
 ```mermaid
 erDiagram
     ACCOUNT ||--o{ PLAYER : participates
