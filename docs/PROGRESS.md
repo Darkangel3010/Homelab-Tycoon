@@ -338,10 +338,67 @@ The three accepted non-blocking debt items remain open. The RM-002 migration
 test depends on a clean database or test order, the locale extractor can read
 translation calls in TypeScript comments, and optional yamllint reports
 pre-existing workflow and Compose style findings. The Starlette TestClient
-deprecation warning also remains. The clock credits at most one interval per
-healthy observation and skips detected downtime. Future SLA accounting and
-catch-up policy remain separate decisions. The diagnostic event handler is the
+deprecation warning also remains. The original implementation capped credit at
+one interval per observation. The remediation below supersedes that rule.
+Future SLA accounting and catch-up policy remain separate decisions. The diagnostic event handler is the
 only simulation outcome implemented in this milestone.
 
 Independent review, hosted RM-003 CI and owner acceptance are pending. RM-004
 remains planned.
+
+## RM-003 remediation acceptance
+
+Independent review baseline `4d5f5dd1d1806b8de05b5044bbd210ed7289611c`.
+This section records the follow-up to the original RM-003 acceptance run above.
+Relevant IDs are SIM-001–SIM-004, ARC-010, API-004 and DEV-030.
+
+| Finding | Remediation and targeted evidence |
+|---|---|
+| 1. Clock accuracy and continuity | Shared PostgreSQL watermark with a separate monotonic publisher and session registrations. Controlled six- and eleven-second observations preserve exactly 60 and 110 operational seconds over ten ticks, plus the test's 700 microsecond remainder. Two speeds, lock contention and publisher replacement are covered. |
+| 2. Recurring identity and isolation | Series plus deadline defines successor identity. Regressions cover colliding deadlines, prior key collisions, savepoint rollback, durable backoff, quarantine, transaction interruption and concurrent claims. |
+| 3. Wall-clock discontinuities | Logical dispatch deadlines and UTC wall projections. Targeted coverage includes forward and backward wall changes and spring and autumn transitions in a Europe/Berlin PostgreSQL session. |
+| 4. Clock controls | No-op edits preserve the version and observation. Exact totals verified across speed changes and pause/resume, including fractional credit. |
+| 5. Backlog processing | Fair bounded follow-up drains 100 occurrences in batches of 32 at 100× and a 300-second tick. The subject world receives one tick and the peer receives service. |
+| 6. Simulation health | Separate monotonic loop liveness and PostgreSQL progress health. Regressions distinguish stalled active worlds, expired continuity, quarantined work and healthy idle or paused deployments. |
+
+Revision `20261206_0006` preserves RM-002 identities and grants and prior
+simulation state. See [clock and operational guarantees](SIMULATION_ENGINE.md)
+for continuity evidence, failure isolation and host handoff limits.
+
+### DEV-030 rerun
+
+- Implementation commit `3dbc8bcc0993f67e5550b68b74aa362649b24fa9`.
+- The isolated Compose acceptance project built all six images and reached
+  healthy PostgreSQL, Valkey, backend, worker, frontend and Mailpit services.
+  `docker compose config --quiet` passed. `alembic current` returned
+  `20261206_0006 (head)`. A separate populated database retained its world,
+  player UUID, grant, clock values and event UUID across the 0005 to 0006
+  round trip. Downgrading to 0001 and upgrading to head also passed.
+- `HT_PLATFORM_INTEGRATION=1 pytest -x tests` against PostgreSQL and Valkey
+  passed **35 tests**. `npx playwright test` against Compose passed **3
+  Chromium tests**, including English and German rendering, authentication,
+  world enrollment and the world clock view.
+- `make check-locales lint typecheck test security` passed with **13 backend
+  unit tests**, **22 opt-in tests** covered by the real-service run, and
+  **3 Vitest tests**. Frontend formatting and production build, Hadolint and
+  shell syntax checks passed. The existing Starlette TestClient deprecation
+  warning remains.
+- The worker generated a committed event in a closed world with zero players.
+  During overlapping replacement the PostgreSQL operational watermark advanced
+  from 38,262,132 to 40,516,688 microseconds. During the Valkey outage,
+  simulation advanced from 928,957 to 1,130,531 ms. Stopping every worker for
+  five seconds froze the watermark. The first resumed credit was 1,005,601
+  microseconds. Stopping PostgreSQL failed worker health and returned HTTP 503
+  readiness while liveness remained HTTP 200. Restart returned readiness to
+  HTTP 200 and resumed the worker. Forced recreation preserved the paused
+  world's 1,734,565 simulation ms, 17,345 technology ms, 16 ticks and five
+  distinct events.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock`
+  found zero known vulnerabilities. Bandit and Gitleaks passed.
+  `scripts/scan-compose-images.sh` reported zero vulnerabilities in all six
+  final images. `git diff --check main...HEAD` passed.
+
+Prospective technology pace changes and preservation of reached release gates
+remain proposed and await maintainer approval. Existing technical debt
+remains tracked above. Independent re-review, hosted CI and owner acceptance
+are pending. The next planned milestone is RM-004.
