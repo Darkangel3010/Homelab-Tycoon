@@ -8,7 +8,7 @@ Baseline v1.0 — RM-002 handoff.
 | Milestone | Status | Commit / evidence |
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
-| RM-002 | In Progress | Core Platform. |
+| RM-002 | Ready for independent review | Local DEV-030 evidence below. Hosted CI and owner acceptance pending. |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
@@ -79,3 +79,63 @@ Security references include [GitHub's Node 20 retirement](https://github.blog/ch
 Review fix commits are `19717756b0aca67e8cb68216702c0aa8bd171f08`, `a7775ade6efbc746c692fba98955a3e693699604`, and `7042673d8213b5b086f26b4dffae0824d144dcf0`.
 
 The maintainer accepted RM-001 after independent re-review and successful hosted CI on PR #1.
+
+## RM-002 — Core Platform
+
+Implementation: `0d2d7ac70b6546d4afd28a130b1c23de1f1bdaf3` on
+`feature/rm-002-core-platform`, based on accepted RM-001 merge
+`8350b38c47dd4a054279db83c3061d567596b82c`.
+
+- Added Argon2id local accounts with mailbox verification, password recovery, public,
+  invitation and approval modes, and protected first-administrator provisioning.
+- Added expiring, individually revocable browser sessions, CSRF defenses, configurable
+  Valkey abuse limits, and context-bound API tokens with one-time secret disclosure.
+- Added separately scoped platform administrator, world operator, player and organization
+  membership permissions. World entry creates an account's player within the requested
+  world. Database foreign keys enforce world consistency for organization memberships
+  and API tokens. Audit records store fixed action names and typed IDs.
+- Added versioned endpoints and error envelopes, reversible migration `20261206_0002`,
+  localized registration, sign-in, recovery and world-selection forms, and integration and
+  browser gates in CI. See [Core Platform operations](CORE_PLATFORM.md) for reproduction.
+
+### Local DEV-030 evidence
+
+- `docker compose -p ht-rm002 build --no-cache` built all four runtime images. Subsequent
+  builds compiled the final backend and frontend. The acceptance overlay passed
+  `config --quiet`; all four runtime services and the SMTP test fixture became healthy.
+- `alembic current` showed `20261206_0002 (head)`. Downgrade to `20261205_0001` succeeded
+  on the isolated database, and SQL confirmed the identity schema was removed. Upgrade
+  restored head. A later Compose down/up preserved the revision, 20 accounts, 11 player
+  records, and 106 audit rows.
+- `HT_PLATFORM_INTEGRATION=1 … pytest` returned **10 passed** against PostgreSQL and
+  Valkey. Regressions covered duplicate registration, invalid credentials and enumeration
+  responses, CSRF, abuse limits, session rotation/revocation/expiry, recovery, invitation and
+  approval, role escalation, cross-world and cross-organization denial, membership
+  constraints, token expiry and revocation, and restricted audit access.
+- `HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test` returned **2 passed**
+  on the recreated stack and patched SMTP fixture. Chromium exercised browser registration,
+  email code verification, sign-in, world entry, EN/DE rendering and sign-out, plus the
+  original bootstrap status smoke test.
+- With Valkey stopped, live HTTP requests confirmed liveness remained healthy, readiness
+  returned 503, and login returned a 503 `SERVICE_UNAVAILABLE` error envelope. All services
+  became healthy again after Valkey restarted. Live OpenAPI documented the login error
+  envelope and both credential schemes for the private-player route.
+- `make check-locales lint typecheck test security` passed using the locked Python
+  environment. In that run the four real-service tests were skipped by design and were run
+  separately as described above. Vitest passed **3 tests**, including English fallback.
+  Ruff formatting, Prettier, Python dependency consistency, Hadolint, yamllint, Bash syntax
+  checks and the branch whitespace check passed.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock` reported
+  zero known vulnerabilities. Bandit and Gitleaks passed. Trivy 0.77.0 reported **zero
+  findings in all five final images** with a database updated 2026-12-05 19:07 UTC. The
+  initial Mailpit base findings were fixed with pinned Alpine packages and rescanned.
+  No CVE exclusions were applied.
+
+### Review handoff
+
+Independent review, hosted CI for this branch, and owner acceptance are pending. SMTP delivery
+was verified against an isolated catcher. Production relay configuration and HTTPS depend on
+the target installation. Starlette emits a deprecation warning for the existing locked
+httpx dependency when its test client is imported. The RM-001 locale-extractor comment issue
+remains open at Low severity. Simulation belongs to RM-003 and organization workflows belong
+to RM-013. The next milestone after owner acceptance is RM-003.

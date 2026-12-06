@@ -125,13 +125,13 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | ARC-008 | Data-driven catalogs | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (foundation) | RM-001 versioned data-only content-pack layout |
 | ARC-009 | Community content and modding | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (locale-pack foundation) | RM-001 locale manifests and validation |
 | ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-011 | World isolation | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-012 | Authentication and optional SSO | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-013 | Authorization and delegation | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-014 | Audit logging | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-015 | Account security | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-016 | Versioned REST API | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-017 | Scoped API tokens | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
+| ARC-011 | World isolation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | World tests denied cross-world lookup, token use and ungranted private entry. |
+| ARC-012 | Authentication and optional SSO | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Local accounts and mailbox verification passed in Chromium. External identity providers remain later scope. |
+| ARC-013 | Authorization and delegation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Denied privilege escalation and cross-organization reads. tested grant removal and scoped roles. |
+| ARC-014 | Audit logging | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Administrator-only audit access and redaction verified. Audit rows persisted through recreation. |
+| ARC-015 | Account security | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Verified Argon2id, recovery, enrollment modes, revocable sessions and abuse controls. |
+| ARC-016 | Versioned REST API | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Versioned auth, world, token and admin routes expose OpenAPI contracts. |
+| ARC-017 | Scoped API tokens | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Personal and organization read tokens tested for issuance, scope, expiry and revocation. |
 | ARC-018 | Real versus simulated interfaces | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-019 | External CLI and automation clients | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-020 | API compatibility | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
@@ -159,15 +159,15 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | ARC-042 | Virtual terminal engine | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-043 | Virtual device web interfaces | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-044 | WebSocket communication | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
-| ARC-045 | Application security | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
+| ARC-045 | Application security | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | CSRF, sanitized errors and tenant denial tested. Final images and locks scanned. |
 | ARC-046 | Test architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified for RM-001 scope | Pytest, Vitest, Chromium, and real PostgreSQL and Valkey checks passed. |
 | ARC-047 | Feature flags | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-048 | Development environments | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-049 | Extension architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-050 | Versioned balancing profiles | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-051 | Controlled world migration and clan transfers [Later] | [ARCHITECTURE.md](ARCHITECTURE.md) | Deferred | — |
-| DM-001 | Data conventions | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
-| DM-002 | Core entities | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
+| DM-001 | Data conventions | [DATA_MODEL.md](DATA_MODEL.md) | Verified locally for RM-002 scope | UUIDs, UTC timestamps, world scope and world metadata version checks verified for platform records. |
+| DM-002 | Core entities | [DATA_MODEL.md](DATA_MODEL.md) | Verified locally for RM-002 scope | Distinct account and world-player UUIDs. Composite membership foreign keys reject cross-world records. |
 | DM-003 | Identifiers | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
 | DM-004 | Ownership | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
 | DM-005 | Catalog versus instances | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
@@ -218,11 +218,11 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DM-050 | Schema evolution | [DATA_MODEL.md](DATA_MODEL.md) | Planned / scope per MVP | — |
 | API-001 | API principles | [API.md](API.md) | Verified for RM-001 scope | Versioned status, OpenAPI and the frontend API proxy were exercised over HTTP. |
 | API-002 | API areas | [API.md](API.md) | Planned / scope per MVP | — |
-| API-003 | World and company context | [API.md](API.md) | Planned / scope per MVP | — |
-| API-004 | Responses and errors | [API.md](API.md) | Verified for RM-001 scope | HTTP 503 envelope, request ID, OpenAPI declaration and live outage verified. |
+| API-003 | World and company context | [API.md](API.md) | Verified locally for RM-002 scope | World, private player and organization contexts checked independently on real PostgreSQL. |
+| API-004 | Responses and errors | [API.md](API.md) | Verified locally for RM-002 scope | RM-001 status contract retained. Added credential-safe platform error responses and OpenAPI schemas. |
 | API-005 | Asynchronous game actions | [API.md](API.md) | Planned / scope per MVP | — |
-| API-006 | API permissions | [API.md](API.md) | Planned / scope per MVP | — |
-| API-007 | Abuse prevention | [API.md](API.md) | Planned / scope per MVP | — |
+| API-006 | API permissions | [API.md](API.md) | Verified locally for RM-002 scope | Bearer scopes restrict access to the named player or organization within a single world. |
+| API-007 | Abuse prevention | [API.md](API.md) | Verified locally for RM-002 scope | Valkey limits and fail-closed login on Valkey outage verified. |
 | API-008 | Queries | [API.md](API.md) | Planned / scope per MVP | — |
 | API-009 | Idempotency | [API.md](API.md) | Planned / scope per MVP | — |
 | API-010 | Dry run and validation | [API.md](API.md) | Planned / scope per MVP | — |
@@ -264,7 +264,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | API-046 | Events | [API.md](API.md) | Planned / scope per MVP | — |
 | API-047 | Observability | [API.md](API.md) | Planned / scope per MVP | — |
 | API-048 | Integration sandbox (future) | [API.md](API.md) | Planned / scope per MVP | — |
-| API-049 | API testing | [API.md](API.md) | Verified for RM-001 scope | Live HTTP status, failure response, recovery, and a browser contract assertion passed. |
+| API-049 | API testing | [API.md](API.md) | Verified locally for RM-002 scope | RM-001 HTTP evidence retained. RM-002 real-service authorization and browser tests passed. |
 | API-050 | API first | [API.md](API.md) | Planned / scope per MVP | — |
 | UI-001 | Basic design | [UI_DESIGN.md](UI_DESIGN.md) | Planned / scope per MVP | — |
 | UI-002 | Presentation modes | [UI_DESIGN.md](UI_DESIGN.md) | Planned / scope per MVP | — |
@@ -326,29 +326,29 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-008 | Coding standards | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Lint, formatting, strict typing, pytest, Vitest, and Playwright passed for RM-001. |
 | DEV-009 | Modular development | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-010 | Data-driven balancing | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-011 | Test strategy | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Unit tests, live dependency and migration checks, and browser smoke passed. |
+| DEV-011 | Test strategy | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | 10 Pytest, 3 Vitest, and 2 live Chromium tests passed against the milestone environment. |
 | DEV-012 | Reproducible simulation tests | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-013 | Database migrations | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh migration, repeat upgrade, and persistent revision and rows after recreation passed. |
+| DEV-013 | Database migrations | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | RM-001 migration evidence retained. RM-002 downgrade/re-upgrade and persistence passed. |
 | DEV-014 | Development worlds | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Digest-pinned bases, locked dependencies and zero findings in four-image Trivy scan. Bandit and Gitleaks passed. |
-| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Node 24 action pins verified. All four hosted CI jobs passed on PR #1. |
+| DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Argon2id sessions, CSRF, denial, token abuse and cross-tenant regressions passed. |
+| DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | RM-001 supply chain gates retained. RM-002 audits and five-image Trivy scan passed. |
+| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 verified; RM-002 hosted CI pending | All four hosted jobs passed on RM-001 PR #1. RM-002 extends local and CI integration and browser coverage. Hosted run pending. |
 | DEV-018 | Release channels | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-019 | Self-hosting | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Compose stack and recreation succeeded with loopback-only web ports. |
 | DEV-020 | Backup and disaster recovery | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-021 | Observability | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Liveness and readiness HTTP behavior verified with Valkey healthy and stopped. |
-| DEV-022 | Localization: translation keys only | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Canonical-key and placeholder regressions, bilingual Chromium smoke, and English fallback passed. |
+| DEV-022 | Localization: translation keys only | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | RM-001 fallback retained. RM-002 player flows tested in EN/DE. canonical-key checks passed. |
 | DEV-023 | Documentation structure | [DEVELOPMENT.md](DEVELOPMENT.md) | Implemented (RM-001) | README, CONTRIBUTING, SECURITY, CHANGELOG |
 | DEV-024 | Architecture decision records | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-025 | Feature flags | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
-| DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Evidence and commit references recorded in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 accepted | Independent review remediation and local results in [PROGRESS.md](PROGRESS.md). |
+| DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 verified; RM-002 hosted CI pending | RM-001 accepted. RM-002 local gate evidence in [PROGRESS.md](PROGRESS.md). Hosted CI and owner acceptance pending. |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
-| MVP-003 | Worlds | [MVP.md](MVP.md) | Planned / scope per MVP | — |
+| MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | Main, private and development kinds and access segregation implemented. Simulation settings follow RM-003. |
 | MVP-004 | Starting scenario | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-005 | Hardware catalog | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-006 | Hardware lifecycle | [MVP.md](MVP.md) | Planned / scope per MVP | — |
@@ -377,7 +377,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-029 | Provisional performance targets | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
-| RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Planned | — |
+| RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Ready for independent review | Local DEV-030 evidence in [PROGRESS.md](PROGRESS.md). Independent review, hosted CI and owner acceptance pending. |
 | RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
