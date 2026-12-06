@@ -8,6 +8,7 @@ def create_database_engine() -> Engine:
     return create_engine(
         get_settings().database_url,
         pool_pre_ping=True,
+        hide_parameters=True,
         pool_timeout=2,
         connect_args={"connect_timeout": 2, "options": "-c statement_timeout=2000"},
     )

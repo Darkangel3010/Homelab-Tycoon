@@ -9,10 +9,11 @@ describe("App", () => {
     await i18n.changeLanguage("en");
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ status: "healthy", api_version: "v1" }),
-      }),
+      vi.fn(async (path: string) =>
+        path === "/api/v1/auth/me"
+          ? { ok: false, status: 401 }
+          : { ok: true, json: async () => ({ status: "healthy", api_version: "v1" }) },
+      ),
     );
   });
 
@@ -28,7 +29,13 @@ describe("App", () => {
 
   it("uses a translation key for browser network failures", async () => {
     await i18n.changeLanguage("de");
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network diagnostics")));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/v1/auth/me") return { ok: false, status: 401 };
+        throw new Error("network diagnostics");
+      }),
+    );
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Die API ist nicht verfügbar.");
   });

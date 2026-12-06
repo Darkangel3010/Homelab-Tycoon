@@ -1,15 +1,14 @@
 # Development progress
 
-Baseline v1.0 — RM-001 handoff.
+Baseline v1.0 — RM-002 handoff.
 
-- Current milestone: RM-001 review fixes implemented and local DEV-030 checks passed.
-- Owner acceptance: pending owner review.
-- Next action: independent re-review and successful hosted GitHub Actions run before owner approval. RM-002 awaits a separate assignment.
+- RM-001 was accepted by the maintainer. All four hosted CI jobs passed. [Pull request #1](https://github.com/Darkangel3010/Homelab-Tycoon/pull/1) merged on 2026-12-06 at `8350b38c47dd4a054279db83c3061d567596b82c`.
+- Open RM-001 technical debt (Low): the TypeScript locale extractor scans raw text and can mistake comments such as `// Example: t(key)` for application calls.
 
 | Milestone | Status | Commit / evidence |
 |---|---|---|
-| RM-001 | Verified locally after fixes, hosted CI and owner approval pending | Local branch `feature/rm-001-bootstrap`. See the re-review evidence below. |
-| RM-002 | Planned | — |
+| RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
+| RM-002 | Ready for independent re-review | REV-013 is approved and implemented. Local acceptance evidence below. Hosted CI and owner acceptance pending. |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
@@ -79,4 +78,210 @@ Security references include [GitHub's Node 20 retirement](https://github.blog/ch
 
 Review fix commits are `19717756b0aca67e8cb68216702c0aa8bd171f08`, `a7775ade6efbc746c692fba98955a3e693699604`, and `7042673d8213b5b086f26b4dffae0824d144dcf0`.
 
-Hosted GitHub Actions validation remains pending until a remote run succeeds. The local findings report is ready for independent re-review. Owner approval is pending.
+The maintainer accepted RM-001 after independent re-review and successful hosted CI on PR #1.
+
+## RM-002 — Core Platform
+
+Implementation: `0d2d7ac70b6546d4afd28a130b1c23de1f1bdaf3` on
+`feature/rm-002-core-platform`, based on accepted RM-001 merge
+`8350b38c47dd4a054279db83c3061d567596b82c`.
+
+- Added Argon2id local accounts with mailbox verification, password recovery, public,
+  invitation and approval modes, and protected first-administrator provisioning.
+- Added expiring, individually revocable browser sessions, CSRF defenses, configurable
+  Valkey abuse limits, and context-bound API tokens with one-time secret disclosure.
+- Added separately scoped platform administrator, world operator, player and organization
+  membership permissions. World entry creates an account's player within the requested
+  world. Database foreign keys enforce world consistency for organization memberships
+  and API tokens. Audit records store fixed action names and typed IDs.
+- Added versioned endpoints and error envelopes, reversible migration `20261206_0002`,
+  localized registration, sign-in, recovery and world-selection forms, and integration and
+  browser gates in CI. See [Core Platform operations](CORE_PLATFORM.md) for reproduction.
+
+### Local DEV-030 evidence
+
+- `docker compose -p ht-rm002 build --no-cache` built all four runtime images. Subsequent
+  builds compiled the final backend and frontend. The acceptance overlay passed
+  `config --quiet`; all four runtime services and the SMTP test fixture became healthy.
+- `alembic current` showed `20261206_0002 (head)`. Downgrade to `20261205_0001` succeeded
+  on the isolated database, and SQL confirmed the identity schema was removed. Upgrade
+  restored head. A later Compose down/up preserved the revision, 20 accounts, 11 player
+  records, and 106 audit rows.
+- `HT_PLATFORM_INTEGRATION=1 … pytest` returned **10 passed** against PostgreSQL and
+  Valkey. Regressions covered duplicate registration, invalid credentials and enumeration
+  responses, CSRF, abuse limits, session rotation/revocation/expiry, recovery, invitation and
+  approval, role escalation, cross-world and cross-organization denial, membership
+  constraints, token expiry and revocation, and restricted audit access.
+- `HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test` returned **2 passed**
+  on the recreated stack and patched SMTP fixture. Chromium exercised browser registration,
+  email code verification, sign-in, world entry, EN/DE rendering and sign-out, plus the
+  original bootstrap status smoke test.
+- With Valkey stopped, live HTTP requests confirmed liveness remained healthy, readiness
+  returned 503, and login returned a 503 `SERVICE_UNAVAILABLE` error envelope. All services
+  became healthy again after Valkey restarted. Live OpenAPI documented the login error
+  envelope and both credential schemes for the private-player route.
+- `make check-locales lint typecheck test security` passed using the locked Python
+  environment. In that run the four real-service tests were skipped by design and were run
+  separately as described above. Vitest passed **3 tests**, including English fallback.
+  Ruff formatting, Prettier, Python dependency consistency, Hadolint, yamllint, Bash syntax
+  checks and the branch whitespace check passed.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock` reported
+  zero known vulnerabilities. Bandit and Gitleaks passed. Trivy 0.77.0 reported **zero
+  findings in all five final images** with a database updated 2026-12-05 19:07 UTC. The
+  initial Mailpit base findings were fixed with pinned Alpine packages and rescanned.
+  No CVE exclusions were applied.
+
+### Review handoff
+
+Independent review, hosted CI for this branch, and owner acceptance are pending. SMTP delivery
+was verified against an isolated catcher. Production relay configuration and HTTPS depend on
+the target installation. Starlette emits a deprecation warning for the existing locked
+httpx dependency when its test client is imported. The RM-001 locale-extractor comment issue
+remains open at Low severity. Simulation belongs to RM-003 and organization workflows belong
+to RM-013. The next milestone after owner acceptance is RM-003.
+
+### Independent RM-002 review remediation
+
+Baseline reviewed: `25cbf17d22f5dcc2426e69ce2ae08e7111d5f84d`. Implementation commit:
+`88522563ff9d819c549fcb6fff585812f08f8708`.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| High — trusted proxy and login rate limits | Resolved locally | nginx overwrites forwarded addresses. The backend trusts only nginx's reserved proxy-network address. Real proxy tests verified two client addresses, spoofed headers, separate identity counters behind a shared NAT, and direct backend requests. Uvicorn middleware regressions verified exact trusted peers and untrusted network peers. |
+| Medium — invitation consumption | Resolved locally | A username conflict rolls back code consumption and leaves the invitation pending. The verified mailbox holder can retry with a different username. Concurrent redemption created one account and one redemption event, and both codes rejected replay after use. Chromium exercised the username retry. |
+| Medium — password recovery | Resolved locally | Eligible and unknown requests returned identical HTTP 202 acknowledgements. Only the approved account received mail and a stored challenge. |
+| Medium — API-004 | Resolved locally | Verified sanitized dependency failure envelopes, independent liveness, API 404 and 405 envelopes, and the 405 Allow header. |
+| Medium — per-world enrollment policy | Awaiting maintainer decision | ARC-015 specifies platform account registration modes. Existing world authorization uses open entry or explicit administrator grants. See the subsequent approved [independent world enrollment design](CORE_PLATFORM.md#independent-world-enrollment). |
+| Low — credential declarations | Resolved locally | Contract tests verify cookie-only writes, cookie-or-bearer reads, required CSRF headers, and error response schemas. |
+| Low — invitation audit identity | Resolved locally | Creation, repeated requests and redemption share a stable opaque invitation UUID. The audit response excludes recipient addresses, codes and passwords. |
+
+#### DEV-030 remediation evidence
+
+- The isolated five-image stack built with `build --no-cache`. nginx's fixed address was
+  reserved outside the dynamic allocation range, and all services subsequently became healthy.
+- Alembic traversed `20261206_0003 → 20261205_0001 → 20261206_0002 → 20261206_0003`.
+  A pending invitation seeded on the old RM-002 schema received an opaque ID on upgrade
+  and survived a downgrade to `20261206_0002`. A final upgrade restored head.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-fixes … pytest -x` returned
+  **19 passed** against PostgreSQL, Valkey and nginx. The suite includes the prior
+  authorization, tenant/world isolation, session and token tests plus the remediation regressions.
+- `HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test` returned **2 passed**.
+  Chromium exercised mailbox verification, a duplicate-username retry with the same code,
+  login, world entry, English and German rendering, sign-out and the bootstrap smoke test.
+- `make check-locales lint typecheck test security` passed. Its isolated run returned
+  **12 Pytest passed**, with seven opt-in real-service cases verified separately, and
+  **3 Vitest passed**. Ruff formatting, Prettier, production build, `pip check`, Hadolint,
+  yamllint, Bash syntax and full branch whitespace checks passed.
+- Live HTTP checks during a PostgreSQL outage returned liveness 200 and readiness and
+  world-listing 503. During a separate Valkey outage, liveness returned 200 and readiness
+  and login returned 503. After recovery, the bootstrap API returned 200,
+  versioned routing errors returned 404/405 with the documented envelopes and
+  `Allow: POST`, and login without a CSRF header returned 403.
+- Compose recreation preserved head revision `20261206_0003`, 12 accounts, 4 players,
+  53 audit rows, and 3 invitations. The test stack was stopped and its volume retained.
+- npm and pip dependency audits found zero known vulnerabilities. Bandit and Gitleaks
+  passed. Trivy 0.77.0 scanned five final images using its database updated December 5,
+  2026 at 19:07 UTC and reported zero findings without CVE exclusions.
+
+At this remediation checkpoint, independent re-review, hosted CI, maintainer clarification
+on world enrollment, and owner approval remained pending. The maintainer subsequently approved
+REV-013. The previously documented locale-extractor comment issue
+remains non-blocking.
+
+### REV-013 world enrollment acceptance
+
+The maintainer approved independent enrollment after remediation commit
+`09aa474a7b299343bad92e00c0cb4e47bc32331a`. The specification decision is
+`7ee500f`. Implementation is `f7003039d4dfefb118afa2aa5192e43530373cfa` on
+`feature/rm-002-core-platform`.
+
+- Platform account registration and each world's enrollment policy independently support
+  public, invitation-only, approval-based and closed modes. A global account remains
+  separate from its player identity in each world.
+- Versioned APIs and the English and German UI support invitation redemption, application
+  and decision workflows, and policy administration. World administrators are restricted
+  to their assignments. Invitation and application writes are serialized with policy updates.
+  Audit events contain typed identifiers and fixed actions. See [migration and operations](CORE_PLATFORM.md).
+- The isolated five-service Compose configuration passed validation and all images built.
+  Alembic traversed head to `20261205_0001` and back, and verified a populated
+  `20261206_0003 → 20261206_0004` upgrade. Legacy open and restricted worlds received
+  public and invitation-only defaults. Account, player and world UUIDs and the operator
+  grant were unchanged. A closed legacy world downgraded to restricted with its existing
+  player authorized. The final stack returned to `20261206_0004 (head)`.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-enrollment … pytest -x` returned
+  **21 passed**. It covered cross-world and cross-account invitation rejection, expired
+  and revoked invitations, single-use concurrent redemption, duplicate concurrent
+  applications, decisions, unauthorized administration, policy closure and continued
+  player access. Existing proxy, recovery, CSRF, session, token, and isolation tests passed.
+- `HT_PROXY_PROJECT=ht-rm002-enrollment HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test`
+  returned **3 passed**. Chromium exercised registration, world entry, application approval,
+  invitation redemption, closure and continued entry, administrator controls, and EN/DE
+  rendering. The locale validator and Vitest fallback check passed.
+- `make check-locales lint typecheck test security` passed. The default run reported
+  **12 Pytest passed**, with nine opt-in tests covered by the real-service run, and
+  **3 Vitest passed**. Ruff formatting, Prettier, the frontend production build,
+  `pip check`, Hadolint, yamllint, Bash syntax and full branch whitespace checks passed.
+- Live PostgreSQL and Valkey outage checks preserved liveness at HTTP 200. Readiness
+  and affected enrollment administration or login requests returned HTTP 503 with
+  sanitized API envelopes. Bootstrap status returned 200 after recovery.
+- Compose recreation preserved revision `20261206_0004`, 27 accounts, 12 player rows,
+  115 audit records, 4 world invitations and 3 applications. The acceptance stack
+  was stopped and its isolated volume retained.
+- npm and pip dependency audits found zero known vulnerabilities. Bandit and Gitleaks
+  passed. The Trivy 0.77.0 scan reported zero findings across the four final runtime
+  images and the test-mail image.
+
+Independent re-review, hosted CI for this branch and owner acceptance remain pending.
+The previously documented locale-extractor comment issue and Starlette test-client
+deprecation warning remain. ARC-051 transfers are future scope.
+
+
+### REV-013 remediation acceptance
+
+Reviewed baseline `eaf92c7057aeff08479d714a42066ba349775205`. Implementation
+`94397c1` is ready for independent re-review on `feature/rm-002-core-platform`.
+
+| Finding | Status | Local evidence |
+|---|---|---|
+| High — restricted-world access withdrawal | Resolved locally | One world-locked transaction removes the grant, revokes scoped tokens and unused invitations, and rejects pending applications. A redemption race ended with no access and no usable invitation. Audit targets are opaque UUIDs. |
+| Medium — authorized readmission | Resolved locally | Fresh invitation and application paths restored access to the original player UUID. Previously revoked tokens and old enrollment decisions remained unusable. |
+| Medium — closed-world rollback | Resolved locally | Real PostgreSQL rejected an unsafe downgrade with an unentered grantee, then preserved an existing member and mapped administrator to operator after the blocking grant was removed. Rollback history loss and backup procedure are documented. |
+| Medium — initial world policy | Resolved locally | Chromium observed invitation, approval and closed enrollment on the first API read for each newly listed world. The localized creation form includes all four modes. |
+| Low — API-004 Allow header | Resolved locally | Versioned 405s use the error envelope and include both GET and POST for the administration world collection. |
+
+Original review finding 4 (API-004) is addressed by the complete method header
+and live PostgreSQL and Valkey 503 checks. Original review finding 5 (enrollment)
+is addressed by REV-013 and the withdrawal, readmission, rollback and creation
+regressions above. Closure is pending independent re-review.
+
+- The `ht-rm002-final` Compose configuration passed validation and all five
+  images built. `alembic downgrade 20261205_0001` and `alembic upgrade head`
+  completed successfully. The targeted Pytest run returned **8 passed**.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-final … pytest -x`
+  returned **23 passed**, covering real PostgreSQL and Valkey, the new
+  regressions and the existing authentication, proxy and isolation tests.
+- `HT_PROXY_PROJECT=ht-rm002-final HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test`
+  returned **3 passed**, including enrollment, registration, recovery and
+  English and German runtime rendering.
+- `make check-locales lint typecheck test security` passed. Its default run
+  returned **12 Pytest and 3 Vitest passes**, with 11 opt-in Pytest cases
+  covered by the real-service run. Ruff and Prettier formatting, the frontend
+  production build, `pip check`, Hadolint and Bash syntax checks passed.
+  Optional default yamllint reported style issues in unchanged workflow and
+  Compose YAML. The Compose parser passed.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock`
+  reported zero known vulnerabilities. Bandit and Gitleaks passed. The
+  `scan-compose-images.sh` run with Trivy 0.77.0 reported zero vulnerabilities
+  for backend, frontend, PostgreSQL, Valkey and Mailpit.
+- Separate live PostgreSQL and Valkey outages returned 200 on liveness and
+  503 on readiness. The proxied versioned status and the affected
+  administration or login endpoint returned sanitized 503 envelopes.
+  Restoring each service returned versioned status to 200. Live nginx
+  returned `405 METHOD_NOT_ALLOWED` with `Allow: GET, POST`.
+- Recreating all containers retained revision `20261206_0004`, 29 accounts,
+  13 players, 196 audit events, 14 invitations and 9 applications. The isolated
+  stack was stopped with its PostgreSQL volume retained.
+- Full branch whitespace validation passed. Independent re-review, hosted CI
+  and owner acceptance remain pending. The prior locale comment extraction
+  issue and Starlette TestClient deprecation warning remain. RM-003 is still
+  deferred until the maintainer accepts RM-002.

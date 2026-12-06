@@ -38,6 +38,10 @@ Set `FRONTEND_URL` for a non-default frontend port. CI also audits the locked fr
 
 The environment uses development-only credentials from `.env.example`; set unique deployment secrets outside version control for any non-development installation. PostgreSQL contains authoritative state; Valkey is rebuildable cache and coordination infrastructure only.
 
+## Core Platform
+
+See [Core Platform operations](docs/CORE_PLATFORM.md) for mail configuration, first administrator enrollment, world access, API credentials, and the isolated acceptance environment.
+
 ## Localization and content packs
 
 `content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the official German pack. To add a locale, copy the English directory to a new locale directory, update the manifest's ID, locale, name, author, version and canonical flag, then translate `common.json`. Run `make check-locales` and rebuild the frontend to include the pack. Use literal keys in frontend `t(...)` calls and backend API `message_key=` arguments so validation can compare them with English. Missing community translations fall back to English. The bootstrap includes build-time pack discovery. Post-build pack installation is scheduled for RM-017.

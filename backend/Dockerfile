@@ -4,7 +4,7 @@ RUN apk add --no-cache \
     busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
     libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libexpat=2.11.0-r0 zlib=1.4-r0
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FORWARDED_ALLOW_IPS=""
 WORKDIR /app
 COPY requirements.lock ./
 RUN pip install --no-cache-dir --only-binary=:all: --requirement requirements.lock \

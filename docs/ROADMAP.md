@@ -32,6 +32,8 @@ Create repository structure, Python/FastAPI backend, React/TypeScript frontend, 
 
 Implement registration, login, account/player separation, roles, permissions, API tokens, world management, tenant isolation, audit logging and database migrations. Keep private player and organization scopes distinct; organization-specific workflows are expanded in RM-013.
 
+Under REV-013, add independent platform and world enrollment policies, account-bound world invitations, application decisions, world administration, localized workflows, and migration and isolation tests.
+
 **Deliverable:** Players can authenticate and join a world.
 
 **Acceptance:** Authorized users can enter their worlds; unauthorized cross-world and cross-tenant access is rejected; migrations and audit records are verified.
