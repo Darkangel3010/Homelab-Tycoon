@@ -65,10 +65,10 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | GD-059 | Physical logistics [Proposed; Core/Later] | [GAME_DESIGN.md](GAME_DESIGN.md) | Planned / scope per MVP | — |
 | GD-060 | Insurance [Proposed; Later] | [GAME_DESIGN.md](GAME_DESIGN.md) | Planned / scope per MVP | — |
 | GD-061 | Education Mode [Later] | [GAME_DESIGN.md](GAME_DESIGN.md) | Deferred | — |
-| SIM-001 | Hybrid simulation engine [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
-| SIM-002 | Simulation intervals [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
-| SIM-003 | Real, simulation and technology time [MVP/Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
-| SIM-004 | Persistence and recovery [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
+| SIM-001 | Hybrid simulation engine [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Periodic clock ticks dispatch durable due jobs and persist deterministic events in the same transaction. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
+| SIM-002 | Simulation intervals [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Per-world tick cadence and bounded worker and task batches validated with due-task ordering and a live worker. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
+| SIM-003 | Real, simulation and technology time [MVP/Core] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | PostgreSQL wall time, speed-scaled elapsed time and independently paced technology time verified with controlled clocks and browser rendering. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
+| SIM-004 | Persistence and recovery [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Controlled restart skips unobserved gaps. PostgreSQL rollback, duplicate prevention, maintenance and persistence verified. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
 | SIM-005 | Resource calculation [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-006 | Dynamic workload profiles [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-007 | Resource priorities and reservations [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
@@ -124,7 +124,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | ARC-007 | Component communication | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-008 | Data-driven catalogs | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (foundation) | RM-001 versioned data-only content-pack layout |
 | ARC-009 | Community content and modding | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (locale-pack foundation) | RM-001 locale manifests and validation |
-| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
+| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-003 scope | Independent worker uses skip-locked world claims, transactional due jobs and a local health probe. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
 | ARC-011 | World isolation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | REV-013 preserves account and world-player IDs. Cross-world redemption and application decisions returned 404. |
 | ARC-012 | Authentication and optional SSO | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Local accounts and mailbox verification passed in Chromium. External identity providers remain later scope. |
 | ARC-013 | Authorization and delegation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Delegation and isolation passed. Grant withdrawal invalidates prior enrollment artifacts and tokens. Fresh readmission reuses the original player UUID. |
@@ -332,7 +332,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-014 | Development worlds | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Verified proxy trust, CSRF, revocation, invitation concurrency, recovery eligibility and dependency failure paths. |
 | DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | RM-002 remediation dependency audits, Gitleaks, Bandit and five-image Trivy scan passed. |
-| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 verified; RM-002 hosted CI pending | All four hosted jobs passed on RM-001 PR #1. RM-002 extends local and CI integration and browser coverage. Hosted run pending. |
+| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 and RM-002 verified | All four hosted jobs passed on RM-001 PR #1. Hosted checks passed for RM-002 PR #2. |
 | DEV-018 | Release channels | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-019 | Self-hosting | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Compose stack and recreation succeeded with loopback-only web ports. |
 | DEV-020 | Backup and disaster recovery | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
@@ -345,7 +345,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 verified; RM-002 hosted CI pending | RM-001 accepted. RM-002 REV-013 remediation passed the local acceptance checks. [Evidence](PROGRESS.md#rev-013-remediation-acceptance). Hosted CI and owner acceptance pending. |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 and RM-002 verified | RM-001 accepted. RM-002 REV-013 remediation passed the local acceptance checks. [Evidence](PROGRESS.md#rev-013-remediation-acceptance). Owner accepted RM-002 and hosted CI passed on PR #2. |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -377,8 +377,8 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-029 | Provisional performance targets | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
-| RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Ready for independent re-review | REV-013 is approved and implemented. Local acceptance evidence in [PROGRESS.md](PROGRESS.md). Hosted CI and owner acceptance pending. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Planned | — |
+| RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Ready for independent review | Simulation engine implemented and locally verified. Independent review, hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003--simulation-engine). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |

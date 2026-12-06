@@ -1,6 +1,6 @@
 # Development progress
 
-Baseline v1.0 — RM-002 handoff.
+Baseline v1.0 — RM-003 handoff.
 
 - RM-001 was accepted by the maintainer. All four hosted CI jobs passed. [Pull request #1](https://github.com/Darkangel3010/Homelab-Tycoon/pull/1) merged on 2026-12-06 at `8350b38c47dd4a054279db83c3061d567596b82c`.
 - Open RM-001 technical debt (Low): the TypeScript locale extractor scans raw text and can mistake comments such as `// Example: t(key)` for application calls.
@@ -8,8 +8,8 @@ Baseline v1.0 — RM-002 handoff.
 | Milestone | Status | Commit / evidence |
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
-| RM-002 | Ready for independent re-review | REV-013 is approved and implemented. Local acceptance evidence below. Hosted CI and owner acceptance pending. |
-| RM-003 | Planned | — |
+| RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
+| RM-003 | Ready for independent review | [Local DEV-030 evidence](#rm-003--simulation-engine). |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -285,3 +285,63 @@ regressions above. Closure is pending independent re-review.
   and owner acceptance remain pending. The prior locale comment extraction
   issue and Starlette TestClient deprecation warning remain. RM-003 is still
   deferred until the maintainer accepts RM-002.
+
+
+## RM-003 — Simulation Engine
+
+Implementation commit `50906fb044867558759316bdacaa29863db23479` on
+`feature/rm-003-simulation-engine` is based on the verified RM-002 merge
+`40739b26295ed968359fbcf6448c21f334f494a0`. SIM-001–004, ARC-010 and the
+clock and maintenance portions of API-041 and API-043 are implemented. The
+[operations and recovery guide](SIMULATION_ENGINE.md) specifies bounded elapsed
+credits, pause and restart behavior, authorization, diagnostics and known limits.
+
+### Local DEV-030 evidence
+
+- `docker compose -p ht-rm003 -f compose.yaml -f compose.acceptance.yaml config --quiet`
+  passed. The six acceptance services built and reached healthy state. The local
+  project used a separate proxy subnet because the default subnet was already in use.
+- Alembic verified `20261206_0005 (head)`, downgraded to bootstrap revision
+  `20261205_0001` and upgraded again. In a separate PostgreSQL database populated
+  at `20261206_0004`, upgrading initialized an existing world's clock and pending
+  schedule. Downgrade removed simulation state and preserved the original world UUID.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm003 pytest -x` with the
+  acceptance PostgreSQL and Valkey URLs reported **27 passed**. A final
+  `pytest tests/test_simulation.py` run against those services reported
+  **4 passed** with the final OpenAPI and diagnostics assertions. Coverage
+  includes fixed test times, two speeds, independent technology credits,
+  deterministic outcomes, concurrency, retries, interrupted transactions,
+  authorization, forbidden direct outcome writes and pause/resume.
+- `HT_PROXY_PROJECT=ht-rm003 HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test`
+  reported **3 passed** on the final images. The world clock rendered in
+  English and German after entry. Bootstrap, registration, recovery and
+  enrollment workflows passed. `make check-locales lint typecheck test security`
+  passed with **13 backend and 3 Vitest tests** and 14 opt-in backend cases
+  covered by the real-service run. Ruff and Prettier checks, frontend
+  production build, Hadolint and shell syntax checks passed.
+- A closed world with zero players, configured at 100× with a one-second
+  cadence, reached 367,500 simulated milliseconds and committed a sample.
+  `docker compose stop valkey` left the worker advancing that world. A stopped
+  worker froze both counters. On restart it resumed within the configured
+  credit bound. Stopping PostgreSQL made readiness and the worker health
+  probe fail while HTTP liveness remained 200. PostgreSQL restart restored
+  readiness and resumed processing within the recovery bound. Starting the
+  database again preserved the existing records. After pausing the fixture,
+  `docker compose up -d --force-recreate --wait` preserved 1,167,500 simulated
+  milliseconds, 11,675 technology milliseconds, 12 ticks, four task rows
+  and three unique event records.
+- npm and pip dependency audits found zero known vulnerabilities. Bandit and
+  Gitleaks passed. The Trivy scan using `scripts/scan-compose-images.sh` reported
+  zero findings in all six final images. Branch whitespace validation passed.
+
+The three accepted non-blocking debt items remain open. The RM-002 migration
+test depends on a clean database or test order, the locale extractor can read
+translation calls in TypeScript comments, and optional yamllint reports
+pre-existing workflow and Compose style findings. The Starlette TestClient
+deprecation warning also remains. The clock credits at most one interval per
+healthy observation and skips detected downtime. Future SLA accounting and
+catch-up policy remain separate decisions. The diagnostic event handler is the
+only simulation outcome implemented in this milestone.
+
+Independent review, hosted RM-003 CI and owner acceptance are pending. RM-004
+remains planned.
