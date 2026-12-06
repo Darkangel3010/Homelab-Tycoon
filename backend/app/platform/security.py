@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import BoundedSemaphore
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, Literal, NoReturn
 from uuid import UUID
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from redis import Redis
 from redis.exceptions import RedisError
@@ -102,10 +102,11 @@ def password_matches(encoded: str, password: str) -> bool:
         PASSWORD_SLOTS.release()
 
 
-def csrf(request: Request) -> None:
-    # Browsers cannot set this header cross-origin without a successful CORS preflight.
-    if request.headers.get("X-Homelab-Request") != "1":
-        denied()
+CSRF_HEADER = "X-Homelab-Request"
+
+
+def csrf(_: Annotated[Literal["1"], Header(alias=CSRF_HEADER)]) -> None:
+    """Require a header that cross-origin browser scripts need preflight permission to send."""
 
 
 def throttle(request: Request, operation: str, identity: str) -> None:
@@ -166,10 +167,12 @@ def current(
             token.organization_id,
             token.scope,
         )
+    return session_principal(conn, cookie)
+
+
+def session_principal(conn: Connection, cookie: str | None) -> Principal:
     if cookie is None or len(cookie) != 43:
         unauthorized()
-    if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        csrf(request)
     session = row(
         conn,
         """SELECT a.id AS account_id, a.role, s.id FROM identity.sessions s
@@ -186,13 +189,22 @@ def current(
 Actor = Annotated[Principal, Depends(current)]
 
 
-def session_only(actor: Actor) -> Principal:
-    if actor.scope is not None:
+def session_only(
+    conn: DB, request: Request, cookie: Annotated[str | None, Depends(cookie_auth)]
+) -> Principal:
+    if "authorization" in request.headers:
         denied()
-    return actor
+    return session_principal(conn, cookie)
 
 
 Browser = Annotated[Principal, Depends(session_only)]
+
+
+def session_write(actor: Browser, _: Annotated[None, Depends(csrf)]) -> Principal:
+    return actor
+
+
+BrowserWrite = Annotated[Principal, Depends(session_write)]
 
 
 def administrator(actor: Browser) -> Principal:
@@ -202,3 +214,10 @@ def administrator(actor: Browser) -> Principal:
 
 
 Admin = Annotated[Principal, Depends(administrator)]
+
+
+def administrator_write(actor: Admin, _: Annotated[None, Depends(csrf)]) -> Principal:
+    return actor
+
+
+AdminWrite = Annotated[Principal, Depends(administrator_write)]

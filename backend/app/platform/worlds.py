@@ -12,7 +12,9 @@ from app.platform.security import (
     DB,
     Actor,
     Admin,
+    AdminWrite,
     Browser,
+    BrowserWrite,
     PlatformError,
     Principal,
     audit,
@@ -149,7 +151,7 @@ def worlds(conn: DB, actor: Browser) -> list[World]:
 
 
 @router.post("/worlds/{world_id}/entry")
-def enter(world_id: UUID, conn: DB, actor: Browser) -> Player:
+def enter(world_id: UUID, conn: DB, actor: BrowserWrite) -> Player:
     allowed_world(conn, world_id, actor)
     player = row(
         conn,
@@ -187,7 +189,7 @@ def organization(world_id: UUID, organization_id: UUID, conn: DB, actor: Actor) 
 
 @router.post("/worlds/{world_id}/tokens", status_code=201)
 def create_token(
-    world_id: UUID, body: TokenInput, response: Response, conn: DB, actor: Browser
+    world_id: UUID, body: TokenInput, response: Response, conn: DB, actor: BrowserWrite
 ) -> IssuedToken:
     # Serialize token issuance with password reset/suspension and revalidate the session.
     row(conn, "SELECT id FROM identity.accounts WHERE id = :id FOR SHARE", id=actor.account)
@@ -249,7 +251,7 @@ def tokens(world_id: UUID, conn: DB, actor: Browser) -> list[TokenInfo]:
 
 
 @router.delete("/worlds/{world_id}/tokens/{token_id}", status_code=204)
-def revoke_token(world_id: UUID, token_id: UUID, conn: DB, actor: Browser) -> None:
+def revoke_token(world_id: UUID, token_id: UUID, conn: DB, actor: BrowserWrite) -> None:
     player = player_context(conn, world_id, actor)
     result = row(
         conn,
@@ -281,7 +283,7 @@ def all_worlds(conn: DB, _: Admin) -> list[World]:
 
 
 @router.post("/admin/worlds", status_code=201)
-def create_world(body: WorldInput, conn: DB, actor: Admin) -> World:
+def create_world(body: WorldInput, conn: DB, actor: AdminWrite) -> World:
     check_world_input(body)
     result = row(
         conn,
@@ -295,7 +297,7 @@ def create_world(body: WorldInput, conn: DB, actor: Admin) -> World:
 
 
 @router.put("/admin/worlds/{world_id}")
-def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: Browser) -> World:
+def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrite) -> World:
     check_world_input(body)
     current = row(conn, "SELECT * FROM worlds.worlds WHERE id = :id FOR UPDATE", id=world_id)
     if current is None:
@@ -342,7 +344,9 @@ def lock_world(conn: Connection, world_id: UUID) -> None:
 
 
 @router.put("/admin/worlds/{world_id}/access/{account_id}", status_code=204)
-def grant_access(world_id: UUID, account_id: UUID, body: Grant, conn: DB, actor: Admin) -> None:
+def grant_access(
+    world_id: UUID, account_id: UUID, body: Grant, conn: DB, actor: AdminWrite
+) -> None:
     lock_world(conn, world_id)
     if row(conn, "SELECT id FROM identity.accounts WHERE id=:id", id=account_id) is None:
         missing()
@@ -356,7 +360,7 @@ def grant_access(world_id: UUID, account_id: UUID, body: Grant, conn: DB, actor:
 
 
 @router.delete("/admin/worlds/{world_id}/access/{account_id}", status_code=204)
-def revoke_access(world_id: UUID, account_id: UUID, conn: DB, actor: Admin) -> None:
+def revoke_access(world_id: UUID, account_id: UUID, conn: DB, actor: AdminWrite) -> None:
     lock_world(conn, world_id)
     removed = row(
         conn,

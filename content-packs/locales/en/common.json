@@ -21,7 +21,10 @@
     "invalid_input": "Check the submitted values.",
     "rate_limited": "Too many requests. Try again later.",
     "invalid_code": "This code is invalid or has expired.",
-    "version_conflict": "The world changed. Refresh and retry."
+    "version_conflict": "The world changed. Refresh and retry.",
+    "username_unavailable": "Choose a different username and try again with the same code.",
+    "method_not_allowed": "This method is unavailable.",
+    "internal_error": "An internal error occurred."
   },
   "platform": {
     "login": "Sign in",
@@ -40,6 +43,7 @@
     "mail": "If eligible, check your email for a code.",
     "done": "If the request was successful, you can now sign in. Approval may be required.",
     "credentials": "Sign-in failed. Check your credentials or account status.",
-    "access": "Access to that context is unavailable."
+    "access": "Access to that context is unavailable.",
+    "alternate_username": "Different username (optional)"
   }
 }

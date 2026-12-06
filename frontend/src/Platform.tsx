@@ -14,6 +14,7 @@ export function Platform(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<number>();
+  const [retryUsername, setRetryUsername] = useState(false);
   const [notice, setNotice] = useState<"mail" | "done">();
 
   useEffect(() => {
@@ -50,6 +51,7 @@ export function Platform(): JSX.Element {
 
   function changeMode(next: Mode): void {
     setMode(next);
+    setRetryUsername(false);
     setError(undefined);
     setNotice(undefined);
   }
@@ -60,6 +62,9 @@ export function Platform(): JSX.Element {
     try {
       await action();
     } catch (cause) {
+      if (mode === "verify" && cause instanceof PlatformError && cause.status === 409) {
+        setRetryUsername(true);
+      }
       setError(cause instanceof PlatformError ? cause.status : 503);
     } finally {
       setBusy(false);
@@ -72,6 +77,7 @@ export function Platform(): JSX.Element {
       string,
       string
     >;
+    if (mode === "verify" && !body.username) delete body.username;
     void perform(async () => {
       switch (mode) {
         case "login":
@@ -110,9 +116,11 @@ export function Platform(): JSX.Element {
           ? t("errors.invalid_code")
           : error === 404 || error === 403
             ? t("platform.access")
-            : error === 422
-              ? t("errors.invalid_input")
-              : t("errors.api_unavailable");
+            : error === 409 && mode === "verify"
+              ? t("errors.username_unavailable")
+              : error === 422
+                ? t("errors.invalid_input")
+                : t("errors.api_unavailable");
 
   return (
     <section aria-labelledby="platform-heading">
@@ -199,6 +207,12 @@ export function Platform(): JSX.Element {
                       maxLength={254}
                       autoComplete="email"
                     />
+                  </label>
+                )}
+                {mode === "verify" && retryUsername && (
+                  <label>
+                    {t("platform.alternate_username")}{" "}
+                    <input name="username" minLength={3} maxLength={32} autoComplete="username" />
                   </label>
                 )}
                 {(mode === "verify" || mode === "complete") && (

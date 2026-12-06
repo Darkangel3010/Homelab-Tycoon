@@ -1,16 +1,21 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import APIError, ErrorEnvelope, router
 from app.db.session import close_database
 from app.platform.identity import router as identity
-from app.platform.security import PlatformError
+from app.platform.security import CSRF_HEADER, PlatformError
 from app.platform.worlds import router as worlds
 
 
@@ -36,18 +41,25 @@ errors: dict[int | str, dict[str, Any]] = {
         401: "Authentication required",
         403: "Permission denied",
         404: "Context unavailable",
+        405: "Method not allowed",
         409: "Version conflict",
         422: "Invalid input",
         429: "Rate limit exceeded",
+        500: "Internal error",
         503: "Service unavailable",
     }.items()
+}
+errors[405]["headers"] = {
+    "Allow": {"description": "Methods allowed by the resource", "schema": {"type": "string"}}
 }
 app.include_router(identity, prefix="/api/v1", responses=errors)
 app.include_router(worlds, prefix="/api/v1", responses=errors)
 
 
 @app.exception_handler(PlatformError)
-async def platform_error(request: Request, exc: PlatformError) -> JSONResponse:
+async def platform_error(
+    request: Request, exc: PlatformError, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     envelope = ErrorEnvelope(
         error=APIError.model_validate(
             {
@@ -59,12 +71,23 @@ async def platform_error(request: Request, exc: PlatformError) -> JSONResponse:
             }
         )
     )
-    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
-    return JSONResponse(envelope.model_dump(), status_code=exc.status, headers=headers)
+    response_headers = dict(headers or {})
+    if exc.status == 401:
+        response_headers.setdefault("WWW-Authenticate", "Bearer")
+    return JSONResponse(envelope.model_dump(), status_code=exc.status, headers=response_headers)
 
 
 @app.exception_handler(RequestValidationError)
-async def invalid_input(request: Request, _: RequestValidationError) -> JSONResponse:
+async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if any(error["loc"] == ("header", CSRF_HEADER) for error in exc.errors()):
+        return await platform_error(
+            request,
+            PlatformError(
+                403,
+                "FORBIDDEN",
+                message_key="errors.forbidden",
+            ),
+        )
     return await platform_error(
         request,
         PlatformError(
@@ -72,6 +95,55 @@ async def invalid_input(request: Request, _: RequestValidationError) -> JSONResp
             "INVALID_INPUT",
             message_key="errors.invalid_input",
         ),
+    )
+
+
+def is_versioned(request: Request) -> bool:
+    return request.url.path == "/api/v1" or request.url.path.startswith("/api/v1/")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def routing_error(request: Request, exc: StarletteHTTPException) -> Response:
+    if is_versioned(request):
+        if exc.status_code == 404:
+            return await platform_error(
+                request,
+                PlatformError(404, "NOT_FOUND", message_key="errors.not_found"),
+                exc.headers,
+            )
+        if exc.status_code == 405:
+            return await platform_error(
+                request,
+                PlatformError(405, "METHOD_NOT_ALLOWED", message_key="errors.method_not_allowed"),
+                exc.headers,
+            )
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(DBAPIError)
+@app.exception_handler(PoolTimeout)
+async def database_error(request: Request, exc: DBAPIError | PoolTimeout) -> JSONResponse:
+    if isinstance(exc, DBAPIError):
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        disconnected = exc.connection_invalidated or (
+            isinstance(exc, OperationalError)
+            and (
+                sqlstate is None
+                or sqlstate.startswith("08")
+                or sqlstate in {"57P01", "57P02", "57P03"}
+            )
+        )
+        if not disconnected:
+            logging.getLogger(__name__).error(
+                "Database operation failed (request_id=%s)", request.state.request_id
+            )
+            return await platform_error(
+                request,
+                PlatformError(500, "INTERNAL_ERROR", message_key="errors.internal_error"),
+            )
+    return await platform_error(
+        request,
+        PlatformError(503, "SERVICE_UNAVAILABLE", message_key="errors.api_unavailable"),
     )
 
 

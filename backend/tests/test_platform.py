@@ -305,3 +305,125 @@ def test_invitation_and_approval_modes(client: TestClient, monkeypatch: pytest.M
         event["action"] for event in events.json()
     }
     assert password not in events.text and email not in events.text
+
+
+def test_recovery_only_issues_for_eligible_accounts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    _, email, _ = create_login(client)
+    sent: list[tuple[str, str]] = []
+    settings = get_settings()
+    monkeypatch.setattr(settings, "smtp_host", "mail")
+    monkeypatch.setattr(settings, "smtp_sender", "platform@example.test")
+    monkeypatch.setattr("app.platform.identity.send_code", lambda *args: sent.append(args))
+    unknown = f"absent-{uuid4().hex}@example.test"
+    known_response = client.post("/auth/reset", json={"email": email})
+    unknown_response = client.post("/auth/reset", json={"email": unknown})
+    assert (known_response.status_code, known_response.content) == (202, unknown_response.content)
+    assert unknown_response.status_code == 202
+    assert [address for address, _ in sent] == [email]
+    with engine.begin() as conn:
+        assert (
+            row(
+                conn,
+                "SELECT email FROM identity.challenges WHERE email=:email",
+                email=unknown,
+            )
+            is None
+        )
+        assert (
+            row(
+                conn,
+                "SELECT email FROM identity.challenges WHERE verifier=:hash",
+                hash=verifier(sent[0][1]),
+            )
+            is not None
+        )
+
+
+def test_invitation_collision_rollback_concurrent_redemption_and_audit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.core.config import get_settings
+
+    occupied, _, _ = create_login(client, "administrator")
+    password = token_urlsafe(24)
+    email = f"invited-{uuid4().hex}@example.test"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "auth_registration", "invitation")
+    monkeypatch.setattr(settings, "smtp_host", "mail")
+    monkeypatch.setattr(settings, "smtp_sender", "platform@example.test")
+    delivered: list[str] = []
+    monkeypatch.setattr(
+        "app.platform.identity.send_code", lambda _email, code: delivered.append(code)
+    )
+
+    registration = {"email": email, "username": occupied}
+    concealed = client.post("/auth/register", json=registration)
+    assert concealed.status_code == 202 and not delivered
+    for _ in range(2):
+        assert client.post("/admin/invitations", json={"email": email}).status_code == 204
+        assert client.post("/auth/register", json=registration).content == concealed.content
+    assert len(delivered) == 2
+
+    collision = client.post("/auth/verify", json={"code": delivered[0], "password": password})
+    assert collision.status_code == 409
+    assert collision.json()["error"]["code"] == "USERNAME_UNAVAILABLE"
+    with engine.begin() as conn:
+        active = row(
+            conn, "SELECT id,redeemed_at FROM identity.invitations WHERE email=:email", email=email
+        )
+        assert active is not None and active.redeemed_at is None
+        assert (
+            row(
+                conn,
+                "SELECT verifier FROM identity.challenges WHERE verifier=:hash",
+                hash=verifier(delivered[0]),
+            )
+            is not None
+        )
+
+    def redeem(code: str) -> int:
+        with TestClient(app, base_url=client.base_url, headers=HEADERS) as redeemer:
+            return redeemer.post(
+                "/auth/verify",
+                json={
+                    "code": code,
+                    "password": password,
+                    "username": f"test-{uuid4().hex[:16]}",
+                },
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(redeem, delivered)) == [204, 204]
+    assert redeem(delivered[0]) == redeem(delivered[1]) == 400
+    with engine.begin() as conn:
+        redeemed = row(
+            conn, "SELECT id,redeemed_at FROM identity.invitations WHERE email=:email", email=email
+        )
+        assert redeemed is not None and redeemed.id == active.id and redeemed.redeemed_at
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM identity.accounts WHERE email=:email"), {"email": email}
+            ).scalar_one()
+            == 1
+        )
+        actions = (
+            conn.execute(
+                text("SELECT action FROM audit.events WHERE target_id=:id ORDER BY id"),
+                {"id": redeemed.id},
+            )
+            .scalars()
+            .all()
+        )
+        assert actions == [
+            "account.invited",
+            "account.invitation_repeated",
+            "account.invitation_redeemed",
+        ]
+    audit_response = client.get("/admin/audit")
+    assert email not in audit_response.text and password not in audit_response.text

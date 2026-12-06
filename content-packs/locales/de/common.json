@@ -21,7 +21,10 @@
     "invalid_input": "Prüfe die eingegebenen Werte.",
     "rate_limited": "Zu viele Anfragen. Versuche es später erneut.",
     "invalid_code": "Dieser Code ist ungültig oder abgelaufen.",
-    "version_conflict": "Die Welt wurde geändert. Lade die Daten neu und versuche es erneut."
+    "version_conflict": "Die Welt wurde geändert. Lade die Daten neu und versuche es erneut.",
+    "username_unavailable": "Wähle einen anderen Benutzernamen und versuche es erneut mit demselben Code.",
+    "method_not_allowed": "Diese Methode ist nicht verfügbar.",
+    "internal_error": "Ein interner Fehler ist aufgetreten."
   },
   "platform": {
     "login": "Anmelden",
@@ -40,6 +43,7 @@
     "mail": "Wenn die Anfrage zulässig ist, findest du den Code in deinem E-Mail-Postfach.",
     "done": "Wenn die Anfrage erfolgreich war, kannst du dich jetzt anmelden. Möglicherweise ist eine Freigabe erforderlich.",
     "credentials": "Anmeldung fehlgeschlagen. Prüfe deine Zugangsdaten oder deinen Kontostatus.",
-    "access": "Der Zugriff auf diesen Bereich ist nicht verfügbar."
+    "access": "Der Zugriff auf diesen Bereich ist nicht verfügbar.",
+    "alternate_username": "Anderer Benutzername (optional)"
   }
 }

@@ -64,7 +64,7 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.acceptance.yaml up -d --wait --wait-timeout 120
       - name: Verify reversible platform migration
         run: |
-          docker compose exec -T backend alembic current | grep -F '20261206_0002 (head)'
+          docker compose exec -T backend alembic current | grep -F '20261206_0003 (head)'
           docker compose exec -T backend alembic downgrade 20261205_0001
           docker compose exec -T backend alembic current | grep -F '20261205_0001'
           docker compose exec -T backend alembic upgrade head
@@ -73,6 +73,7 @@ jobs:
       - name: Test against PostgreSQL and Valkey
         env:
           HT_PLATFORM_INTEGRATION: "1"
+          HT_PROXY_PROJECT: homelab-tycoon
           DATABASE_URL: postgresql+psycopg://homelab:change-me-for-local-development@127.0.0.1:15432/homelab_tycoon
           VALKEY_URL: redis://127.0.0.1:16379/0
         run: |

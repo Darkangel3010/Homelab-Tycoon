@@ -7,19 +7,23 @@ from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from secrets import token_urlsafe
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
+from app.db.session import engine
 from app.platform.security import (
     COOKIE,
     DB,
     DUMMY_HASH,
     Admin,
+    AdminWrite,
     Browser,
+    BrowserWrite,
     PlatformError,
     audit,
     csrf,
@@ -55,6 +59,10 @@ class Registration(Address):
 class Completion(BaseModel):
     code: Code
     password: Password
+
+
+class Verification(Completion):
+    username: Username | None = None
 
 
 class Login(BaseModel):
@@ -100,9 +108,7 @@ def require_mail() -> None:
         unavailable()
 
 
-def issue_challenge(
-    conn: Connection, background: BackgroundTasks, purpose: str, email: str, username: str
-) -> None:
+def insert_challenge(conn: Connection, purpose: str, email: str, username: str) -> str:
     code = token_urlsafe(32)
     conn.execute(text("DELETE FROM identity.challenges WHERE expires_at <= now()"))
     conn.execute(
@@ -110,7 +116,7 @@ def issue_challenge(
                  VALUES (:verifier, :purpose, :email, :username, now() + interval '20 minutes')"""),
         dict(verifier=verifier(code), purpose=purpose, email=email, username=username),
     )
-    background.add_task(send_code, email, code)
+    return code
 
 
 @router.post("/auth/register", status_code=202, dependencies=[Depends(csrf)])
@@ -121,11 +127,15 @@ def register(body: Registration, request: Request, conn: DB, tasks: BackgroundTa
     # Issuing codes to duplicate addresses preserves the same observable response.
     if (
         get_settings().auth_registration == "invitation"
-        and row(conn, "SELECT email FROM identity.invitations WHERE email = :email", email=email)
+        and row(
+            conn,
+            "SELECT email FROM identity.invitations WHERE email = :email AND redeemed_at IS NULL",
+            email=email,
+        )
         is None
     ):
         return
-    issue_challenge(conn, tasks, "register", email, username)
+    tasks.add_task(send_code, email, insert_challenge(conn, "register", email, username))
 
 
 def consume(conn: DB, code: str, purpose: str) -> tuple[str, str]:
@@ -142,40 +152,74 @@ def consume(conn: DB, code: str, purpose: str) -> tuple[str, str]:
 
 
 @router.post("/auth/verify", status_code=204, dependencies=[Depends(csrf)])
-def verify(body: Completion, request: Request, conn: DB) -> None:
+def verify(body: Verification, request: Request, conn: DB) -> None:
     throttle(request, "verify", verifier(body.code))
-    email, username = consume(conn, body.code, "register")
+    email, requested_name = consume(conn, body.code, "register")
     mode = get_settings().auth_registration
-    if (
-        mode == "invitation"
-        and row(
+    if row(conn, "SELECT id FROM identity.accounts WHERE email=:email", email=email):
+        return
+    invitation = None
+    if mode == "invitation":
+        invitation = row(
             conn,
-            "DELETE FROM identity.invitations WHERE email = :email RETURNING email",
+            "SELECT id FROM identity.invitations "
+            "WHERE email=:email AND redeemed_at IS NULL FOR UPDATE",
             email=email,
         )
-        is None
-    ):
-        denied()
+        if invitation is None:
+            # A concurrent redemption may have created this account while we waited.
+            if row(conn, "SELECT id FROM identity.accounts WHERE email=:email", email=email):
+                return
+            denied()
     account = row(
         conn,
         """INSERT INTO identity.accounts (username,email,password_hash,approved)
            VALUES (:username,:email,:password,:approved) ON CONFLICT DO NOTHING RETURNING id""",
-        username=username,
+        username=(body.username or requested_name).lower(),
         email=email,
         password=hash_password(body.password),
         approved=mode != "approval",
     )
-    if account:
-        audit(conn, "account.registered", account.id, target=account.id)
+    if account is None:
+        if row(conn, "SELECT id FROM identity.accounts WHERE email=:email", email=email):
+            return
+        # The transaction rolls back challenge consumption, allowing the same mailbox
+        # holder to submit another username until the original challenge expires.
+        raise PlatformError(409, "USERNAME_UNAVAILABLE", message_key="errors.username_unavailable")
+    if invitation is not None:
+        conn.execute(
+            text("UPDATE identity.invitations SET redeemed_at=now() WHERE id=:id"),
+            {"id": invitation.id},
+        )
+        audit(conn, "account.invitation_redeemed", account.id, target=invitation.id)
+    audit(conn, "account.registered", account.id, target=account.id)
+
+
+def deliver_recovery(email: str) -> None:
+    code = None
+    try:
+        with engine.begin() as conn:
+            account = row(
+                conn,
+                "SELECT id FROM identity.accounts WHERE email=:email AND approved",
+                email=email,
+            )
+            if account is not None:
+                code = insert_challenge(conn, "reset", email, "")
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("Account recovery storage unavailable")
+        return
+    if code is not None:
+        send_code(email, code)
 
 
 @router.post("/auth/reset", status_code=202, dependencies=[Depends(csrf)])
-def request_reset(body: Address, request: Request, conn: DB, tasks: BackgroundTasks) -> None:
+def request_reset(body: Address, request: Request, _: DB, tasks: BackgroundTasks) -> None:
     email = body.email.lower()
     throttle(request, "reset", email)
     require_mail()
-    # A dummy challenge to the mailbox gives the same work and response for unknown addresses.
-    issue_challenge(conn, tasks, "reset", email, "")
+    # Perform eligibility checks and any delivery after the identical public response.
+    tasks.add_task(deliver_recovery, email)
 
 
 def revoke_account_credentials(conn: Connection, account_id: UUID) -> None:
@@ -206,7 +250,7 @@ def reset(body: Completion, request: Request, conn: DB) -> None:
     email, _ = consume(conn, body.code, "reset")
     account = row(
         conn,
-        """UPDATE identity.accounts SET password_hash = :password WHERE email = :email
+        """UPDATE identity.accounts SET password_hash = :password WHERE email = :email AND approved
            RETURNING id""",
         password=hash_password(body.password),
         email=email,
@@ -289,7 +333,7 @@ def me(conn: DB, actor: Browser) -> Account:
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(response: Response, conn: DB, actor: Browser) -> None:
+def logout(response: Response, conn: DB, actor: BrowserWrite) -> None:
     conn.execute(
         text("UPDATE identity.sessions SET revoked_at = now() WHERE id = :id"),
         {"id": actor.credential},
@@ -305,16 +349,23 @@ def logout(response: Response, conn: DB, actor: Browser) -> None:
 
 
 @router.post("/admin/invitations", status_code=204)
-def invite(body: Address, conn: DB, actor: Admin) -> None:
-    conn.execute(
-        text("INSERT INTO identity.invitations VALUES (:email) ON CONFLICT DO NOTHING"),
-        {"email": body.email.lower()},
+def invite(body: Address, conn: DB, actor: AdminWrite) -> None:
+    candidate = uuid4()
+    invitation = row(
+        conn,
+        """INSERT INTO identity.invitations (email,id) VALUES (:email,:id)
+           ON CONFLICT (email) DO UPDATE SET email=excluded.email RETURNING id""",
+        email=body.email.lower(),
+        id=candidate,
     )
-    audit(conn, "account.invited", actor.account)
+    if invitation is None:
+        raise RuntimeError("Expected invitation ID")
+    action = "account.invited" if invitation.id == candidate else "account.invitation_repeated"
+    audit(conn, action, actor.account, target=invitation.id)
 
 
 @router.put("/admin/accounts/{username}/approval", status_code=204)
-def approve(username: Username, body: Approval, conn: DB, actor: Admin) -> None:
+def approve(username: Username, body: Approval, conn: DB, actor: AdminWrite) -> None:
     account = row(
         conn,
         """UPDATE identity.accounts SET approved = :approved WHERE username = :username
@@ -363,7 +414,7 @@ def sessions(conn: DB, actor: Browser) -> list[SessionInfo]:
 
 
 @router.delete("/auth/sessions/{session_id}", status_code=204)
-def revoke_session(session_id: UUID, conn: DB, actor: Browser) -> None:
+def revoke_session(session_id: UUID, conn: DB, actor: BrowserWrite) -> None:
     revoked = row(
         conn,
         """UPDATE identity.sessions SET revoked_at=now() WHERE id=:id AND account_id=:account
