@@ -439,6 +439,8 @@ class AuditEvent(BaseModel):
     organization_id: UUID | None
     target_id: UUID | None
     action: str
+    previous_technology_year_seconds: int | None
+    new_technology_year_seconds: int | None
 
 
 @router.get("/admin/audit")
@@ -446,7 +448,8 @@ def audit_events(
     conn: DB, _: Admin, before: Annotated[int | None, Field(ge=1, le=9223372036854775807)] = None
 ) -> list[AuditEvent]:
     events = conn.execute(
-        text("""SELECT id,occurred_at,actor_id,world_id,organization_id,target_id,action
+        text("""SELECT id,occurred_at,actor_id,world_id,organization_id,target_id,action,
+                       previous_technology_year_seconds,new_technology_year_seconds
                 FROM audit.events WHERE id < coalesce(CAST(:before AS bigint), 9223372036854775807)
                 ORDER BY id DESC LIMIT 100"""),
         {"before": before},

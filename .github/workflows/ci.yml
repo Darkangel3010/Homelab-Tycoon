@@ -65,7 +65,7 @@ jobs:
       - name: Verify reversible migrations
         run: |
           docker compose stop worker
-          docker compose exec -T backend alembic current | grep -F '20261206_0006 (head)'
+          docker compose exec -T backend alembic current | grep -F '20261206_0007 (head)'
           docker compose exec -T backend alembic downgrade 20261205_0001
           docker compose exec -T backend alembic current | grep -F '20261205_0001'
           docker compose exec -T backend alembic upgrade head

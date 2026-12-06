@@ -48,6 +48,12 @@ Proposed main-world technology pace: one technology year per 14 real days, start
 
 MVP-004 proposes 2000 as the classic start; 1998 is an alternative illustrative era. Both require compatible starting content and are configurable; the clock example above is not a mandated default.
 
+REV-014 applies technology pace changes prospectively. Settle accrued active
+time at the previous rate and keep the exact fractional era position in the
+same transaction as the change and its audit event. Technology pace and
+simulation speed are independent. Preserve reached release thresholds across
+configuration changes. Product lifecycle rules still apply.
+
 ### SIM-004 — Persistence and recovery [MVP]
 
 Persist world state, task deadlines and financial transactions across restarts. Completed transactions must not be repeated during recovery. Planned maintenance may pause a world. Real game-server downtime must not count as simulated SLA violations. Define consistent pause/resume and recovery semantics; the exact catch-up policy remains open. Recovery must not create duplicate deliveries, charges or rewards.

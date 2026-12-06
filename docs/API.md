@@ -270,7 +270,7 @@ Expose `/achievements`, `/achievements/progress`, `/statistics/player`, `/statis
 
 Expose available worlds, technology era, simulation speed, difficulty, population, rules, maintenance and capabilities. Reserve `/world-transfers` for future controlled migration (see ARC-051). This does not authorize implementation of transfers in the MVP or economic transfers from sandbox or speed worlds into the main world.
 
-RM-003 exposes the committed simulation clock to authorized players and exposes diagnostics and maintenance controls to world administrators. See [Simulation Engine](SIMULATION_ENGINE.md#api-and-operations).
+RM-003 exposes the committed simulation clock to authorized players and exposes diagnostics and maintenance controls to world administrators. The clock exposes the current era and highest reached release year. A versioned pace change applies prospectively and records the previous and new rates in the administrator audit log. See [Simulation Engine](SIMULATION_ENGINE.md#technology-pace-and-eligibility-rev-014).
 
 ### API-042 — Education API (future)
 

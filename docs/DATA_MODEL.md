@@ -11,6 +11,10 @@ This document consolidates DM-001 through DM-050. It complements [Game Design](G
 ### DM-001 — Data conventions
 Use immutable UUIDs for internal identities, human-readable references for operational objects, UTC timestamps, and separate real, simulation and technology clocks. Monetary values use integer minor units with an explicit currency and precision. Mutable objects support version checks. World-scoped records carry a world identity.
 
+REV-014 stores the world technology era as an exact rational pace anchor
+plus elapsed operational microseconds at the current rate. Persist reached
+release eligibility independently of administrative starting-era corrections.
+
 ### DM-002 — Core entities
 Account represents platform identity; Player represents participation in one world. A player may own private assets and participate in multiple organizations. Companies have independent wallets, locations, infrastructure and contracts. Membership and ownership are separate relationships.
 

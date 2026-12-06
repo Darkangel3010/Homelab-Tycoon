@@ -106,15 +106,31 @@ Use the newer worker for general recurring-series processing. Rolling back
 below revision 0005 removes simulation records and preserves RM-002 worlds and
 identities. See [core platform operations](CORE_PLATFORM.md) for earlier schemas.
 
-## Proposed technology pace clarification
+## Technology pace and eligibility (REV-014)
 
-Pending maintainer approval. Make seconds-per-technology-year edits
-prospective. Settle the prior rate at the change boundary and persist enough
-precision to preserve the whole and fractional accrued era position. Apply
-the new rate from that position. Keep previously reached technology release
-gates available and record the actor, scoped world and rate change in the audit
-log. Adoption would affect SIM-003, technology clock persistence and the
-administrative API contract. Release gate integration belongs to the catalog
-milestone. The current projection still divides the accumulated technology
-time by the current seconds-per-year setting and can move the displayed era
-backward after a rate increase.
+The default pace is one technology year per 14 days of operational time.
+A pace change settles active time using the old rate while holding the world
+lock, then saves the accrued fraction of a year as a reduced rational number
+and anchors the new rate at the settled technology counter. Per-tick work
+continues to accumulate integer microseconds. The engine converts elapsed
+time exactly when reading the era or establishing a new pace anchor. Neither
+ticks nor rate changes round away fractional progress.
+
+A pace-only change preserves tick cadence. No-op edits preserve clock state,
+version and audit history. Paused and inactive worlds accumulate no credit.
+The audit event records the old and new seconds per technology year alongside
+the scoped world and actor. The API's `technology_year` is the current era and
+`technology_release_year` is the highest reached year, including after an
+explicit administrative starting-era correction. A future release gate should
+use the latter field as its time threshold. Product lifecycle restrictions
+remain independent. Catalog and release-gate integration belong to RM-004.
+
+Revision `20261206_0007` preserves legacy elapsed counters, current era and
+fractional progress by applying the existing pace to the entire legacy
+counter, including the fractional millisecond. Pre-upgrade history contains
+the current pace and counter. It does not record enough information to
+reconstruct eras reached under earlier configurations. Stop writers and
+verify a PostgreSQL backup before migrating. A downgrade to revision 0006
+rejects states whose era position, release history or pace audit detail would
+be lost. Restore a verified pre-upgrade backup if rollback is required after
+such changes.

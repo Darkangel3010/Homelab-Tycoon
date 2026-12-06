@@ -1,6 +1,7 @@
 """Authorized versioned projections and maintenance controls."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from app.platform.security import DB, Browser, BrowserWrite, PlatformError, audi
 from app.platform.worlds import player_context
 from app.simulation.continuity import boot_id, committed, observe
 from app.simulation.engine import settle_clock
+from app.simulation.technology import elapsed_us, position
 
 router = APIRouter(tags=["simulation"])
 
@@ -23,6 +25,7 @@ class Clock(BaseModel):
     observed_at: datetime
     elapsed_ms: int
     technology_year: int
+    technology_release_year: int
     technology_ms: int
     speed: int
     tick_count: int
@@ -37,7 +40,17 @@ class Control(BaseModel):
     speed: Annotated[int, Field(ge=1, le=100)] | None = None
     tick_seconds: Annotated[int, Field(ge=1, le=300)] | None = None
     start_year: Annotated[int, Field(ge=1900, le=2200)] | None = None
-    technology_year_seconds: Annotated[int, Field(ge=60, le=31536000)] | None = None
+    technology_year_seconds: (
+        Annotated[
+            int,
+            Field(
+                ge=60,
+                le=31536000,
+                description="Seconds per technology year for future progression.",
+            ),
+        ]
+        | None
+    ) = None
     seed: Annotated[int, Field(ge=0, le=2**63 - 1)] | None = None
 
 
@@ -84,8 +97,8 @@ def snapshot(conn: Connection, world: UUID) -> Diagnostics:
                     (c.next_tick_us - :operational) * interval '1 microsecond' AS next_tick_at,
                   (SELECT count(*) FROM simulation.tasks t WHERE t.world_id=c.world_id
                       AND t.quarantined_at IS NOT NULL) AS quarantined_tasks,
-                  c.start_year + c.technology_ms / (1000::bigint*c.technology_year_seconds)
-                     AS technology_year,
+                  c.technology_remainder_us,c.technology_base_num,c.technology_base_den,
+                  c.technology_anchor_us,c.technology_release_floor,
                   CASE WHEN NOT w.active THEN 'inactive' WHEN c.paused THEN 'paused'
                        WHEN NOT :current OR :operational > c.next_tick_us
                            + greatest(c.tick_seconds, 15) * 1000000::bigint THEN 'delayed'
@@ -101,7 +114,15 @@ def snapshot(conn: Connection, world: UUID) -> Diagnostics:
     )
     if result is None:
         unavailable()
-    return Diagnostics.model_validate(result)
+    year = result.start_year + int(position(result, elapsed_us(result)))
+    floor = result.technology_release_floor
+    return Diagnostics.model_validate(
+        dict(
+            result,
+            technology_year=year,
+            technology_release_year=year if floor is None else max(year, floor),
+        )
+    )
 
 
 @router.get("/worlds/{world_id}/simulation")
@@ -131,10 +152,15 @@ def update_clock(world_id: UUID, changes: Control, conn: DB, actor: BrowserWrite
     }
     if not settings:
         return snapshot(conn, world_id)
-    if {"paused", "speed", "tick_seconds"} & settings.keys():
+    reschedule = bool({"paused", "speed", "tick_seconds"} & settings.keys())
+    pace_changed = "technology_year_seconds" in settings
+    origin_changed = "start_year" in settings
+    technology_us = elapsed_us(clock)
+    if reschedule or pace_changed or origin_changed:
         reading = observe(conn, boot_id(), publish=False)
         if world.active and not clock.paused:
-            settle_clock(conn, clock, reading, tick=False)
+            technology_us += settle_clock(conn, clock, reading, tick=False)
+    if reschedule:
         operational = max(clock.operational_us, reading.operational_us)
         conn.execute(
             text("""UPDATE simulation.clocks SET operational_us=:operational,
@@ -148,6 +174,37 @@ def update_clock(world_id: UUID, changes: Control, conn: DB, actor: BrowserWrite
                 pause_changed="paused" in settings,
                 next=operational + settings.get("tick_seconds", clock.tick_seconds) * 1_000_000,
             ),
+        )
+    if pace_changed:
+        accrued = position(clock, technology_us)
+        conn.execute(
+            text("""UPDATE simulation.clocks SET technology_base_num=:numerator,
+                        technology_base_den=:denominator, technology_anchor_us=:anchor
+                    WHERE world_id=:world"""),
+            dict(
+                world=world_id,
+                numerator=Decimal(accrued.numerator),
+                denominator=Decimal(accrued.denominator),
+                anchor=Decimal(technology_us),
+            ),
+        )
+        conn.execute(
+            text("""INSERT INTO audit.events (action,actor_id,world_id,target_id,
+                        previous_technology_year_seconds,new_technology_year_seconds)
+                    VALUES ('world.technology_pace_changed',:actor,:world,:world,:old,:new)"""),
+            dict(
+                actor=actor.account,
+                world=world_id,
+                old=clock.technology_year_seconds,
+                new=settings["technology_year_seconds"],
+            ),
+        )
+    if origin_changed:
+        # Keep release eligibility even if an explicit era-origin correction moves the display.
+        conn.execute(
+            text("""UPDATE simulation.clocks SET technology_release_floor=
+                        greatest(technology_release_floor,:reached) WHERE world_id=:world"""),
+            dict(world=world_id, reached=clock.start_year + int(position(clock, technology_us))),
         )
     conn.execute(
         text("""UPDATE simulation.clocks SET paused=coalesce(:paused,paused),

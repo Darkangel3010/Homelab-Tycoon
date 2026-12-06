@@ -141,6 +141,9 @@ Support player trade, customer/provider relationships, shared company administra
 
 Unlock hardware, software and protocol capabilities based on the world technology clock and versioned technology catalog. Illustrative progression: around 2000, modem connectivity and Fast Ethernet; around 2005, broadband, Gigabit Ethernet and early virtualization; around 2010, SSDs, 10 GbE and cloud; around 2015, containers and modern automation; around 2020 and beyond, NVMe and high-speed infrastructure. These are illustrative milestones, not definitive historical release dates. The engine supports multiple eras; content expands incrementally.
 
+REV-014 preserves reached release thresholds when technology pace changes.
+Catalog lifecycle restrictions apply independently.
+
 ## MVP-027 — News and achievements
 
 Provide a first version of The Daily Packet with simulated technology releases, market changes and major incidents. Target at least 30 achievements. Agreed examples include Hello, World! (first computer), It Was DNS. Again. (diagnose a DNS incident), Who Needs a Mouse? (one hour of keyboard-only play), BTW, I Use Arch (terminal-only infrastructure management), Schaffe, schaffe, RZle baue! (first data center with Swabian language pack active), Immer da le dran! (expand infrastructure on 30 consecutive game days), and Where Is My Package?! (track one shipment at least 20 times before delivery). Other agreed ideas include Look Ma, No Hands! (automate five server installations/configurations) and My Homelab Has Central Heating (IT waste heat exceeds virtual household heating demand). Achievement definitions and text are versioned, localized content. Exact trigger thresholds not already agreed remain to be defined.
