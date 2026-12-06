@@ -8,7 +8,7 @@ Baseline v1.0 — RM-002 handoff.
 | Milestone | Status | Commit / evidence |
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
-| RM-002 | Ready for independent re-review | Remediation results below. World enrollment clarification, hosted CI and owner acceptance pending. |
+| RM-002 | Ready for independent re-review | REV-013 is approved and implemented. Local acceptance evidence below. Hosted CI and owner acceptance pending. |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
@@ -183,6 +183,54 @@ Baseline reviewed: `25cbf17d22f5dcc2426e69ce2ae08e7111d5f84d`. Implementation co
   passed. Trivy 0.77.0 scanned five final images using its database updated December 5,
   2026 at 19:07 UTC and reported zero findings without CVE exclusions.
 
-Independent re-review, hosted CI, maintainer clarification on world enrollment, and
-owner approval remain pending. The previously documented locale-extractor comment issue
+At this remediation checkpoint, independent re-review, hosted CI, maintainer clarification
+on world enrollment, and owner approval remained pending. The maintainer subsequently approved
+REV-013. The previously documented locale-extractor comment issue
 remains non-blocking.
+
+### REV-013 world enrollment acceptance
+
+The maintainer approved independent enrollment after remediation commit
+`09aa474a7b299343bad92e00c0cb4e47bc32331a`. The specification decision is
+`7ee500f`. Implementation is `f7003039d4dfefb118afa2aa5192e43530373cfa` on
+`feature/rm-002-core-platform`.
+
+- Platform account registration and each world's enrollment policy independently support
+  public, invitation-only, approval-based and closed modes. A global account remains
+  separate from its player identity in each world.
+- Versioned APIs and the English and German UI support invitation redemption, application
+  and decision workflows, and policy administration. World administrators are restricted
+  to their assignments. Invitation and application writes are serialized with policy updates.
+  Audit events contain typed identifiers and fixed actions. See [migration and operations](CORE_PLATFORM.md).
+- The isolated five-service Compose configuration passed validation and all images built.
+  Alembic traversed head to `20261205_0001` and back, and verified a populated
+  `20261206_0003 → 20261206_0004` upgrade. Legacy open and restricted worlds received
+  public and invitation-only defaults. Account, player and world UUIDs and the operator
+  grant were unchanged. A closed legacy world downgraded to restricted with its existing
+  player authorized. The final stack returned to `20261206_0004 (head)`.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-enrollment … pytest -x` returned
+  **21 passed**. It covered cross-world and cross-account invitation rejection, expired
+  and revoked invitations, single-use concurrent redemption, duplicate concurrent
+  applications, decisions, unauthorized administration, policy closure and continued
+  player access. Existing proxy, recovery, CSRF, session, token, and isolation tests passed.
+- `HT_PROXY_PROJECT=ht-rm002-enrollment HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test`
+  returned **3 passed**. Chromium exercised registration, world entry, application approval,
+  invitation redemption, closure and continued entry, administrator controls, and EN/DE
+  rendering. The locale validator and Vitest fallback check passed.
+- `make check-locales lint typecheck test security` passed. The default run reported
+  **12 Pytest passed**, with nine opt-in tests covered by the real-service run, and
+  **3 Vitest passed**. Ruff formatting, Prettier, the frontend production build,
+  `pip check`, Hadolint, yamllint, Bash syntax and full branch whitespace checks passed.
+- Live PostgreSQL and Valkey outage checks preserved liveness at HTTP 200. Readiness
+  and affected enrollment administration or login requests returned HTTP 503 with
+  sanitized API envelopes. Bootstrap status returned 200 after recovery.
+- Compose recreation preserved revision `20261206_0004`, 27 accounts, 12 player rows,
+  115 audit records, 4 world invitations and 3 applications. The acceptance stack
+  was stopped and its isolated volume retained.
+- npm and pip dependency audits found zero known vulnerabilities. Bandit and Gitleaks
+  passed. The Trivy 0.77.0 scan reported zero findings across the four final runtime
+  images and the test-mail image.
+
+Independent re-review, hosted CI for this branch and owner acceptance remain pending.
+The previously documented locale-extractor comment issue and Starlette test-client
+deprecation warning remain. ARC-051 transfers are future scope.

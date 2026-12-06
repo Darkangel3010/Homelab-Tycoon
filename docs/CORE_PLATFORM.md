@@ -23,9 +23,10 @@ The local HTTP stack binds the frontend and API on loopback. For an HTTPS instal
 controls to proxy logs, SMTP mailboxes, database backups and audit access. Keep the API's
 CORS policy closed to untrusted origins.
 
-`AUTH_REGISTRATION` accepts `public`, `invitation`, or `approval`. Invitation mode requires an
+`AUTH_REGISTRATION` accepts `public`, `invitation`, `approval`, or `closed`. Invitation mode requires an
 administrator to preauthorize the mailbox. Approval mode creates a verified account that
-cannot sign in until approved. Registration and recovery send a code to the mailbox, with a
+cannot sign in until approved. Closed registration prevents new account creation. Existing accounts
+can still sign in and recover passwords. Registration and recovery send a code to the mailbox, with a
 generic browser acknowledgement. Users enter the code and set a password after delivery.
 Codes expire after 20 minutes and are stored as verifiers. A username conflict at verification
 returns `409 USERNAME_UNAVAILABLE` to the verified mailbox holder. The same code can be
@@ -92,21 +93,74 @@ leave nginx's real-IP processing disabled and expect the edge to share one addre
 budget. Keep Uvicorn's trust limited to nginx. For stand-alone backends with no proxy,
 use an empty `FORWARDED_ALLOW_IPS` setting.
 
-## World enrollment clarification pending
+## Independent world enrollment
 
-ARC-015 explicitly defines public, invitation-only, and manually approved registration for
-platform accounts. ARC-011, ARC-013 and RM-002 require world isolation and authorized entry.
-The approved text leaves per-world invitation redemption and access-request approval
-unspecified. The implemented baseline uses open entry or an explicit administrator grant.
+The maintainer approved [REV-013](SPECIFICATION.md#review-resolutions). The global account
+UUID is stable across worlds. Each world creates a separate player UUID for that account.
+Enrollment acts on the destination world only.
 
-Proposed clarification for the maintainer: configure platform registration and world enrollment
-independently, with public, invitation-only and approval-based policies at each level.
-Under that policy an authenticated account would still need to satisfy the selected world's
-policy before player creation. Existing restricted worlds and administrator grants need a
-migration mapping that preserves access. Implementation would add world-scoped invitations
-and pending requests, authorized decision endpoints, localized player and operator UI,
-audit events, and replay, concurrency and cross-world tests. The additional workflow is
-pending approval.
+| World policy | New player enrollment |
+|---|---|
+| `public` | Signed-in accounts can enter a listed main world. |
+| `invitation` | Redeem an unexpired invitation addressed to the signed-in account in that world. |
+| `approval` | Submit an application and wait for an authorized administrator's decision. A duplicate pending submission returns the same application. A rejected applicant can submit again. |
+| `closed` | Existing authorized players can enter. New player creation, invitation redemption and application approval are blocked, including for accounts with pre-existing grants and administrators. |
+
+World visibility and enrollment are distinct. Restricted worlds remain off the browse list
+unless an account has a grant, pending invitation or previous application. A restricted
+approval world can receive applications from signed-in players given its world UUID. Sharing
+the UUID allows a request and does not confer world access. Private and development worlds
+remain restricted. An explicit platform administrator grant continues to allow entry outside
+closed enrollment, preserving the legacy allowlist. Losing a grant to a restricted world
+withdraws its access under the existing authorization rules.
+
+World administrators manage policies and enrollment queues in assigned worlds only.
+Platform administrators can create worlds and allocate or revoke world roles. The existing
+operator role has no enrollment authority. The administration UI supports creation, role
+assignment, policy changes, invitations, and application decisions. The player UI supports
+application, invitation redemption and world entry. Pending requests remain dormant when
+their policy is changed. Approval and invitation redemption may resume if the compatible
+policy returns and the invitation has not expired or been revoked.
+
+The endpoints below live under `/api/v1`. Player and administration endpoints require a
+browser session, with the CSRF request header on writes.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /worlds` | World choices and enrollment actions for the current player account. |
+| `POST /worlds/{world_id}/entry` | Enter as an existing player or create the first authorized player record. |
+| `GET /worlds/manage` | List worlds manageable by the current administrator. |
+| `GET /worlds/{world_id}/enrollment/queue` | List up to 100 invitations and 100 applications, with pending items first. |
+| `PUT /worlds/{world_id}/enrollment/policy` | Set a policy using the world's current version. |
+| `POST /worlds/{world_id}/enrollment/invitations` | Invite an existing approved account by username. |
+| `DELETE /worlds/{world_id}/enrollment/invitations/{id}` | Revoke an unused invitation. |
+| `POST /worlds/{world_id}/enrollment/invitations/{id}/redeem` | Redeem once for the invited account and world. |
+| `POST /worlds/{world_id}/enrollment/applications` | Submit or retrieve the existing pending application. |
+| `PUT /worlds/{world_id}/enrollment/applications/{id}` | Approve or reject a pending application. |
+
+Invitation IDs are locators. The server verifies the signed-in account, world, policy,
+expiry and lifecycle before admitting anyone. Policy updates serialize with enrollment
+mutations. Audit events record actor, world, target and action, including policy transitions,
+without invitation credentials or recipient contact information.
+
+### Safe migration defaults
+
+Revision `20261206_0004` maps legacy open worlds to `public` and restricted worlds to
+`invitation`. It preserves existing account IDs, world/player IDs and access grants.
+It creates no invitations or applications. Existing operator grants keep their original role.
+A downgrade removes enrollment policy and history tables. Because the old schema cannot
+represent closed enrollment, downgrade conservatively restricts all non-public worlds and
+grants existing players access in worlds that were open. World administrator grants become
+operator grants on downgrade. Back up the database before rolling back a persistent
+installation. Eligibility and player IDs remain stored separately for any future ARC-051
+design.
+
+## Local acceptance evidence
+
+The REV-013 acceptance run passed 21 real-service Pytest tests, three Chromium tests and
+three Vitest tests. Legacy migration fixtures retained their account, world and player IDs
+and grants. PostgreSQL and Valkey outage tests verified sanitized HTTP 503 responses, and
+recreation preserved enrollment and audit data. See [DEV-030 evidence](PROGRESS.md#rev-013-world-enrollment-acceptance).
 
 ## Acceptance environment
 
@@ -120,6 +174,7 @@ Valkey and the test mailbox to loopback for the test runners.
 ```sh
 docker compose -p ht-rm002 -f compose.yaml -f compose.acceptance.yaml up --build -d --wait
 docker compose -p ht-rm002 exec -T backend alembic current
+docker compose -p ht-rm002 exec -T backend alembic downgrade 20261206_0003
 docker compose -p ht-rm002 exec -T backend alembic downgrade 20261206_0002
 docker compose -p ht-rm002 exec -T backend alembic downgrade 20261205_0001
 docker compose -p ht-rm002 exec -T backend alembic upgrade head
@@ -134,7 +189,7 @@ HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002 \
 DATABASE_URL=postgresql+psycopg://homelab:change-me-for-local-development@127.0.0.1:15432/homelab_tycoon \
 VALKEY_URL=redis://127.0.0.1:16379/0 pytest
 cd ../frontend
-HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test
+HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 HT_PROXY_PROJECT=ht-rm002 npx playwright test
 ```
 
 From the repository root, run `bash scripts/scan-compose-images.sh -p ht-rm002 -f compose.yaml -f compose.acceptance.yaml`
