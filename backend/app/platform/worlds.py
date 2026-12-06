@@ -1,7 +1,7 @@
 """World membership, scope authorization, and context-bound API credentials."""
 
 from secrets import token_urlsafe
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NoReturn
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -27,10 +27,14 @@ from app.platform.security import (
 router = APIRouter(tags=["worlds"])
 
 
+Enrollment = Literal["public", "invitation", "approval", "closed"]
+
+
 class WorldInput(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=80)]
     access: Literal["open", "restricted"] = "restricted"
     kind: Literal["main", "private", "development"] = "main"
+    enrollment: Enrollment | None = None
 
 
 class WorldUpdate(WorldInput):
@@ -39,9 +43,16 @@ class WorldUpdate(WorldInput):
 
 
 class World(WorldInput):
+    enrollment: Enrollment
     id: UUID
     active: bool
     version: int
+
+
+class WorldChoice(World):
+    can_enter: bool
+    invitation_id: UUID | None
+    application_status: Literal["pending", "approved", "rejected"] | None
 
 
 class Player(BaseModel):
@@ -57,7 +68,7 @@ class Organization(BaseModel):
 
 
 class Grant(BaseModel):
-    role: Literal["player", "operator"]
+    role: Literal["player", "operator", "administrator"]
 
 
 class TokenInput(BaseModel):
@@ -80,6 +91,7 @@ def check_world_input(body: WorldInput) -> None:
         not body.name.strip()
         or not body.name.isprintable()
         or (body.kind != "main" and body.access != "restricted")
+        or (body.enrollment == "public" and body.access != "open")
     ):
         raise PlatformError(422, "INVALID_INPUT", message_key="errors.invalid_input")
 
@@ -89,7 +101,7 @@ def allowed_world(conn: Connection, world: UUID, actor: Principal) -> RowMapping
         missing()
     visible = row(
         conn,
-        "SELECT id,access FROM worlds.worlds WHERE id=:world AND active FOR SHARE",
+        "SELECT id,access,enrollment FROM worlds.worlds WHERE id=:world AND active FOR SHARE",
         world=world,
     )
     if visible is None:
@@ -139,31 +151,80 @@ def organization_context(
 
 
 @router.get("/worlds")
-def worlds(conn: DB, actor: Browser) -> list[World]:
+def worlds(conn: DB, actor: Browser) -> list[WorldChoice]:
     results = conn.execute(
-        text("""SELECT w.* FROM worlds.worlds w LEFT JOIN worlds.access_grants g
-                ON g.world_id = w.id AND g.account_id = :account
-                WHERE w.active AND (w.access = 'open' OR g.account_id IS NOT NULL)
-                ORDER BY w.name, w.id"""),
+        text("""SELECT w.*, i.id AS invitation_id, a.status AS application_status,
+                  ((p.id IS NOT NULL AND (w.access='open' OR g.account_id IS NOT NULL))
+                    OR (w.enrollment <> 'closed' AND (g.account_id IS NOT NULL
+                        OR w.enrollment='public'))) AS can_enter
+                FROM worlds.worlds w
+                LEFT JOIN worlds.players p ON p.world_id=w.id AND p.account_id=:account
+                LEFT JOIN worlds.access_grants g ON g.world_id=w.id AND g.account_id=:account
+                LEFT JOIN worlds.enrollment_invitations i ON i.world_id=w.id
+                  AND i.account_id=:account AND i.revoked_at IS NULL
+                  AND i.redeemed_at IS NULL AND i.expires_at > now()
+                LEFT JOIN LATERAL (
+                  SELECT status FROM worlds.enrollment_applications
+                  WHERE world_id=w.id AND account_id=:account ORDER BY created_at DESC,id LIMIT 1
+                ) a ON true
+                WHERE w.active AND (w.access='open' OR g.account_id IS NOT NULL
+                  OR i.id IS NOT NULL OR a.status IS NOT NULL)
+                ORDER BY w.name,w.id"""),
         {"account": actor.account},
     )
-    return [World.model_validate(result) for result in results.mappings()]
+    return [WorldChoice.model_validate(result) for result in results.mappings()]
 
 
-@router.post("/worlds/{world_id}/entry")
-def enter(world_id: UUID, conn: DB, actor: BrowserWrite) -> Player:
-    allowed_world(conn, world_id, actor)
+def ensure_player(conn: Connection, world: UUID, account: UUID) -> RowMapping:
     player = row(
         conn,
         """INSERT INTO worlds.players (world_id,account_id) VALUES (:world,:account)
            ON CONFLICT (world_id,account_id) DO NOTHING RETURNING id,world_id""",
+        world=world,
+        account=account,
+    )
+    if player is not None:
+        audit(conn, "world.joined", account, world=world, target=player.id)
+        return player
+    existing = row(
+        conn,
+        "SELECT id,world_id FROM worlds.players WHERE world_id=:world AND account_id=:account",
+        world=world,
+        account=account,
+    )
+    if existing is None:
+        missing()
+    return existing
+
+
+def enrollment_conflict() -> NoReturn:
+    raise PlatformError(409, "ENROLLMENT_UNAVAILABLE", message_key="errors.enrollment_unavailable")
+
+
+@router.post("/worlds/{world_id}/entry")
+def enter(world_id: UUID, conn: DB, actor: BrowserWrite) -> Player:
+    world = allowed_world(conn, world_id, actor)
+    player = row(
+        conn,
+        "SELECT id,world_id FROM worlds.players WHERE world_id=:world AND account_id=:account",
         world=world_id,
         account=actor.account,
     )
     if player is None:
-        player = player_context(conn, world_id, actor)
-    else:
-        audit(conn, "world.joined", actor.account, world=world_id, target=player.id)
+        if world.enrollment == "closed":
+            enrollment_conflict()
+        if (
+            world.enrollment != "public"
+            and row(
+                conn,
+                "SELECT 1 FROM worlds.access_grants WHERE world_id=:world AND account_id=:account",
+                world=world_id,
+                account=actor.account,
+            )
+            is None
+        ):
+            enrollment_conflict()
+        player = ensure_player(conn, world_id, actor.account)
     audit(conn, "world.entered", actor.account, world=world_id, target=player.id)
     return Player.model_validate(player)
 
@@ -287,8 +348,10 @@ def create_world(body: WorldInput, conn: DB, actor: AdminWrite) -> World:
     check_world_input(body)
     result = row(
         conn,
-        """INSERT INTO worlds.worlds (name,access,kind) VALUES (:name,:access,:kind) RETURNING *""",
-        **body.model_dump(),
+        """INSERT INTO worlds.worlds (name,access,kind,enrollment)
+           VALUES (:name,:access,:kind,:enrollment) RETURNING *""",
+        **body.model_dump(exclude={"enrollment"}),
+        enrollment=body.enrollment or ("public" if body.access == "open" else "invitation"),
     )
     if result is None:
         raise RuntimeError("Expected a row from INSERT RETURNING")
@@ -312,17 +375,26 @@ def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrit
         )
         if grant is None or grant.role != "operator":
             missing()
-        if (body.access, body.kind, body.active) != (current.access, current.kind, current.active):
+        if (body.access, body.kind, body.active) != (
+            current.access,
+            current.kind,
+            current.active,
+        ) or (body.enrollment is not None and body.enrollment != current.enrollment):
             denied()
     if body.kind != current.kind:
         denied()
+    policy = body.enrollment or current.enrollment
+    if policy == "public" and body.access == "restricted":
+        # A legacy visibility update must not expose a restricted world for public enrollment.
+        policy = "invitation"
     updated = row(
         conn,
         """UPDATE worlds.worlds SET
-        name=:name,access=:access,kind=:kind,active=:active,version=version+1
+        name=:name,access=:access,kind=:kind,active=:active,enrollment=:enrollment,version=version+1
            WHERE id=:id AND version=:version RETURNING *""",
         id=world_id,
-        **body.model_dump(),
+        **body.model_dump(exclude={"enrollment"}),
+        enrollment=policy,
     )
     if updated is None:
         raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
@@ -334,13 +406,23 @@ def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrit
             ),
             {"world": world_id},
         )
+    if policy != current.enrollment:
+        record_policy_change(conn, world_id, actor.account, current.enrollment, policy)
     audit(conn, "world.updated", actor.account, world=world_id, target=world_id)
     return World.model_validate(updated)
 
 
-def lock_world(conn: Connection, world_id: UUID) -> None:
-    if row(conn, "SELECT id FROM worlds.worlds WHERE id=:world FOR UPDATE", world=world_id) is None:
+def lock_world(conn: Connection, world_id: UUID) -> RowMapping:
+    world = row(conn, "SELECT * FROM worlds.worlds WHERE id=:world FOR UPDATE", world=world_id)
+    if world is None:
         missing()
+    return world
+
+
+def record_policy_change(
+    conn: Connection, world_id: UUID, actor: UUID, before: Enrollment, after: Enrollment
+) -> None:
+    audit(conn, f"world.policy.{before}.{after}", actor, world=world_id, target=world_id)
 
 
 @router.put("/admin/worlds/{world_id}/access/{account_id}", status_code=204)

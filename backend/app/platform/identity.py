@@ -123,6 +123,8 @@ def insert_challenge(conn: Connection, purpose: str, email: str, username: str) 
 def register(body: Registration, request: Request, conn: DB, tasks: BackgroundTasks) -> None:
     email, username = body.email.lower(), body.username.lower()
     throttle(request, "register", email)
+    if get_settings().auth_registration == "closed":
+        return
     require_mail()
     # Issuing codes to duplicate addresses preserves the same observable response.
     if (
@@ -154,8 +156,10 @@ def consume(conn: DB, code: str, purpose: str) -> tuple[str, str]:
 @router.post("/auth/verify", status_code=204, dependencies=[Depends(csrf)])
 def verify(body: Verification, request: Request, conn: DB) -> None:
     throttle(request, "verify", verifier(body.code))
-    email, requested_name = consume(conn, body.code, "register")
     mode = get_settings().auth_registration
+    if mode == "closed":
+        denied()
+    email, requested_name = consume(conn, body.code, "register")
     if row(conn, "SELECT id FROM identity.accounts WHERE email=:email", email=email):
         return
     invitation = None

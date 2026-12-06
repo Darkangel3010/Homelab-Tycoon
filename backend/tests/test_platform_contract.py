@@ -15,6 +15,14 @@ async def test_platform_openapi_distinguishes_credentials_and_csrf() -> None:
         player = paths["/api/v1/worlds/{world_id}/player"]["get"]
         invite = paths["/api/v1/admin/invitations"]["post"]
         assert login["responses"]["405"]["headers"]["Allow"]["schema"]["type"] == "string"
+        enrollment = paths["/api/v1/worlds/{world_id}/enrollment/policy"]["put"]
+        redemption = paths[
+            "/api/v1/worlds/{world_id}/enrollment/invitations/{invitation_id}/redeem"
+        ]["post"]
+        assert enrollment["security"] == redemption["security"] == [{"APIKeyCookie": []}]
+        assert any(
+            p["name"] == "X-Homelab-Request" and p["required"] for p in redemption["parameters"]
+        )
         assert "security" not in login
         assert logout["security"] == invite["security"] == [{"APIKeyCookie": []}]
         assert player["security"] == [{"APIKeyCookie": []}, {"HTTPBearer": []}]

@@ -64,7 +64,7 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.acceptance.yaml up -d --wait --wait-timeout 120
       - name: Verify reversible platform migration
         run: |
-          docker compose exec -T backend alembic current | grep -F '20261206_0003 (head)'
+          docker compose exec -T backend alembic current | grep -F '20261206_0004 (head)'
           docker compose exec -T backend alembic downgrade 20261205_0001
           docker compose exec -T backend alembic current | grep -F '20261205_0001'
           docker compose exec -T backend alembic upgrade head
@@ -86,6 +86,7 @@ jobs:
           npx playwright test
         env:
           HT_ACCEPTANCE_MAIL: http://127.0.0.1:18025
+          HT_PROXY_PROJECT: homelab-tycoon
         working-directory: frontend
       - name: Scan runtime images and the acceptance mail fixture
         run: |

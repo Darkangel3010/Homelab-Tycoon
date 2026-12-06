@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { platform, PlatformError, type Account, type Player, type World } from "./platformApi";
+import {
+  platform,
+  PlatformError,
+  type Account,
+  type Player,
+  type World,
+  type WorldChoice,
+} from "./platformApi";
+
+import { WorldAdministration } from "./WorldAdministration";
 
 type Mode = "login" | "register" | "verify" | "reset" | "complete";
 
@@ -9,12 +18,13 @@ export function Platform(): JSX.Element {
   const { t } = useTranslation();
   const [account, setAccount] = useState<Account>();
   const [mode, setMode] = useState<Mode>("login");
-  const [worlds, setWorlds] = useState<World[]>([]);
+  const [worlds, setWorlds] = useState<WorldChoice[]>([]);
   const [selected, setSelected] = useState<World>();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<number>();
   const [retryUsername, setRetryUsername] = useState(false);
+  const [applicationSent, setApplicationSent] = useState(false);
   const [notice, setNotice] = useState<"mail" | "done">();
 
   useEffect(() => {
@@ -37,7 +47,7 @@ export function Platform(): JSX.Element {
   useEffect(() => {
     if (!account) return;
     let cancelled = false;
-    void platform<World[]>("/worlds")
+    void platform<WorldChoice[]>("/worlds")
       .then((result) => {
         if (!cancelled) setWorlds(result);
       })
@@ -48,6 +58,21 @@ export function Platform(): JSX.Element {
       cancelled = true;
     };
   }, [account]);
+
+  async function refreshWorlds(): Promise<void> {
+    setWorlds(await platform<WorldChoice[]>("/worlds"));
+  }
+
+  function requestMembership(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const id = encodeURIComponent(String(new FormData(event.currentTarget).get("world_id")).trim());
+    void perform(async () => {
+      setApplicationSent(false);
+      await platform(`/worlds/${id}/enrollment/applications`, "POST");
+      await refreshWorlds();
+      setApplicationSent(true);
+    });
+  }
 
   function changeMode(next: Mode): void {
     setMode(next);
@@ -118,9 +143,11 @@ export function Platform(): JSX.Element {
             ? t("platform.access")
             : error === 409 && mode === "verify"
               ? t("errors.username_unavailable")
-              : error === 422
-                ? t("errors.invalid_input")
-                : t("errors.api_unavailable");
+              : error === 409 && account
+                ? t("errors.enrollment_unavailable")
+                : error === 422
+                  ? t("errors.invalid_input")
+                  : t("errors.api_unavailable");
 
   return (
     <section aria-labelledby="platform-heading">
@@ -142,6 +169,7 @@ export function Platform(): JSX.Element {
                 }
                 setAccount(undefined);
                 setWorlds([]);
+                setApplicationSent(false);
                 setSelected(undefined);
               })
             }
@@ -162,23 +190,87 @@ export function Platform(): JSX.Element {
             <ul>
               {worlds.map((world) => (
                 <li key={world.id}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void perform(async () => {
-                        setSelected(undefined);
-                        await platform<Player>(`/worlds/${world.id}/entry`, "POST");
-                        setSelected(world);
-                      })
-                    }
-                  >
-                    {world.name}
-                  </button>
+                  {world.can_enter ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(async () => {
+                          setSelected(undefined);
+                          await platform<Player>(`/worlds/${world.id}/entry`, "POST");
+                          setSelected(world);
+                          await refreshWorlds();
+                        })
+                      }
+                    >
+                      {world.name}
+                    </button>
+                  ) : (
+                    <span>{world.name}</span>
+                  )}
+                  {!world.can_enter && world.enrollment === "closed" && (
+                    <span> · {t("enrollment.closed")}</span>
+                  )}
+                  {!world.can_enter && world.enrollment === "invitation" && world.invitation_id && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(async () => {
+                          await platform<Player>(
+                            `/worlds/${world.id}/enrollment/invitations/${world.invitation_id}/redeem`,
+                            "POST",
+                          );
+                          await refreshWorlds();
+                        })
+                      }
+                    >
+                      {t("enrollment.redeem")}
+                    </button>
+                  )}
+                  {!world.can_enter &&
+                    world.enrollment === "invitation" &&
+                    !world.invitation_id && <span> · {t("enrollment.invitation")}</span>}
+                  {!world.can_enter &&
+                    world.enrollment === "approval" &&
+                    (world.application_status === "pending" ? (
+                      <span> · {t("enrollment.pending")}</span>
+                    ) : (
+                      <>
+                        {world.application_status === "rejected" && (
+                          <span> · {t("enrollment.rejected")}</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void perform(async () => {
+                              await platform(`/worlds/${world.id}/enrollment/applications`, "POST");
+                              await refreshWorlds();
+                            })
+                          }
+                        >
+                          {t("enrollment.apply")}
+                        </button>
+                      </>
+                    ))}
                 </li>
               ))}
             </ul>
           )}
+          <form onSubmit={requestMembership}>
+            <label>
+              {t("enrollment.unlisted_world")} <input name="world_id" required maxLength={36} />
+            </label>
+            <button type="submit" disabled={busy}>
+              {t("enrollment.apply")}
+            </button>
+          </form>
+          {applicationSent && <p role="status">{t("enrollment.pending")}</p>}
+          <WorldAdministration
+            global={account.role === "administrator"}
+            reloadWorlds={refreshWorlds}
+          />
         </>
       ) : (
         ready && (

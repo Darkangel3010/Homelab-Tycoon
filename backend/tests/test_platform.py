@@ -1,5 +1,6 @@
 """Integration against a dedicated migrated PostgreSQL and Valkey stack."""
 
+import json
 import os
 from collections.abc import Iterator
 from secrets import token_urlsafe
@@ -427,3 +428,238 @@ def test_invitation_collision_rollback_concurrent_redemption_and_audit(
         ]
     audit_response = client.get("/admin/audit")
     assert email not in audit_response.text and password not in audit_response.text
+
+
+def test_world_invitation_binding_expiry_revocation_and_concurrency(client: TestClient) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    create_login(client, "administrator")
+    payload = {"name": "Invited world", "access": "open", "enrollment": "invitation"}
+    world = client.post("/admin/worlds", json=payload).json()["id"]
+    other = client.post("/admin/worlds", json={**payload, "name": "Other world"}).json()["id"]
+    path = f"/worlds/{world}/enrollment"
+    foreign = f"/worlds/{other}/enrollment"
+    with (
+        TestClient(app, base_url=client.base_url, headers=HEADERS) as delegate,
+        TestClient(app, base_url=client.base_url, headers=HEADERS) as player,
+        TestClient(app, base_url=client.base_url, headers=HEADERS) as outsider,
+    ):
+        admin_name, _, _ = create_login(delegate)
+        username, _, _ = create_login(player)
+        create_login(outsider)
+        admin_id = client.get(f"/admin/accounts/{admin_name}").json()["id"]
+        assert (
+            client.put(
+                f"/admin/worlds/{world}/access/{admin_id}",
+                json={"role": "administrator"},
+            ).status_code
+            == 204
+        )
+        assert {item["id"] for item in delegate.get("/worlds/manage").json()} == {world}
+        assert delegate.get(f"{foreign}/queue").status_code == 404
+        assert (
+            delegate.post(f"{foreign}/invitations", json={"username": username}).status_code == 404
+        )
+        assert player.get(f"{path}/queue").status_code == 404
+        assert player.post(f"{path}/invitations", json={"username": username}).status_code == 404
+        assert (
+            delegate.put(
+                f"/admin/worlds/{world}/access/{admin_id}",
+                json={"role": "administrator"},
+            ).status_code
+            == 403
+        )
+        assert player.post(f"/worlds/{world}/entry").status_code == 409
+
+        def issue() -> str:
+            result = delegate.post(f"{path}/invitations", json={"username": username})
+            assert result.status_code == 201
+            assert set(result.json()) == {"id", "username", "expires_at", "status"}
+            return str(result.json()["id"])
+
+        expired = issue()
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE worlds.enrollment_invitations
+                        SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour'
+                        WHERE id=:id"""),
+                {"id": expired},
+            )
+        assert player.post(f"{path}/invitations/{expired}/redeem").status_code == 409
+        revoked = issue()
+        assert delegate.delete(f"{path}/invitations/{revoked}").status_code == 204
+        assert player.post(f"{path}/invitations/{revoked}/redeem").status_code == 409
+        invitation = issue()
+        redeem_path = f"{path}/invitations/{invitation}/redeem"
+        assert player.post(f"{foreign}/invitations/{invitation}/redeem").status_code == 404
+        assert outsider.post(redeem_path).status_code == 404
+        assert player.get(f"{path}/queue").status_code == 404
+        assert (
+            delegate.put(
+                f"{path}/policy",
+                json={"enrollment": "closed", "version": 1},
+            ).status_code
+            == 200
+        )
+        assert player.post(redeem_path).status_code == 409
+        assert (
+            delegate.put(
+                f"{path}/policy",
+                json={"enrollment": "invitation", "version": 1},
+            ).status_code
+            == 409
+        )
+        assert (
+            delegate.put(
+                f"{path}/policy",
+                json={"enrollment": "invitation", "version": 2},
+            ).status_code
+            == 200
+        )
+        player_cookie = player.cookies[COOKIE]
+
+        def redeem(_: int) -> int:
+            with TestClient(app, base_url=client.base_url, headers=HEADERS) as contender:
+                contender.cookies.set(COOKIE, player_cookie)
+                return contender.post(redeem_path).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(redeem, range(2))) == [200, 409]
+        established = player.get(f"/worlds/{world}/player").json()["id"]
+        assert (
+            delegate.put(
+                f"{path}/policy",
+                json={"enrollment": "closed", "version": 3},
+            ).status_code
+            == 200
+        )
+        assert player.post(f"/worlds/{world}/entry").json()["id"] == established
+        assert player.post(f"{path}/applications").status_code == 409
+        assert outsider.post(f"/worlds/{world}/entry").status_code == 409
+        assert delegate.post(f"/worlds/{world}/entry").status_code == 409
+        assert delegate.delete(f"{path}/invitations/{invitation}").status_code == 404
+        events = [
+            event for event in client.get("/admin/audit").json() if event["world_id"] == world
+        ]
+        assert sum(event["action"] == "world.invitation_redeemed" for event in events) == 1
+        assert {
+            "world.invitation_created",
+            "world.invitation_revoked",
+            "world.policy.invitation.closed",
+            "world.invitation_redeemed",
+        } <= {event["action"] for event in events}
+        assert username not in json.dumps(events)
+
+
+def test_application_decisions_and_platform_closure_are_independent(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.core.config import get_settings
+
+    create_login(client, "administrator")
+    world = client.post(
+        "/admin/worlds",
+        json={"name": "Application world", "enrollment": "approval"},
+    ).json()["id"]
+    path = f"/worlds/{world}/enrollment"
+    other = client.post(
+        "/admin/worlds",
+        json={"name": "Public world", "access": "open"},
+    ).json()["id"]
+    with TestClient(app, base_url=client.base_url, headers=HEADERS) as player:
+        username, _, _ = create_login(player)
+        actor_cookie = player.cookies[COOKIE]
+        settings = get_settings()
+        monkeypatch.setattr(settings, "auth_registration", "closed")
+        result = player.post(
+            "/auth/register",
+            json={
+                "username": "closed-registration",
+                "email": "closed@example.test",
+            },
+        )
+        assert result.status_code == 202
+        assert (
+            player.post(
+                "/auth/verify",
+                json={
+                    "code": token_urlsafe(32),
+                    "password": token_urlsafe(24),
+                },
+            ).status_code
+            == 403
+        )
+        assert player.post(f"/worlds/{other}/entry").status_code == 200
+
+        def apply(_: int) -> str:
+            with TestClient(app, base_url=client.base_url, headers=HEADERS) as contender:
+                contender.cookies.set(COOKIE, actor_cookie)
+                result = contender.post(f"{path}/applications")
+                assert result.status_code == 200
+                return result.json()["id"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, repeated = pool.map(apply, range(2))
+        assert first == repeated
+        decision = f"{path}/applications/{first}"
+        assert player.put(decision, json={"status": "approved"}).status_code == 404
+        assert (
+            client.put(
+                f"/worlds/{other}/enrollment/applications/{first}",
+                json={"status": "rejected"},
+            ).status_code
+            == 404
+        )
+        assert client.put(decision, json={"status": "rejected"}).json()["status"] == "rejected"
+        assert player.post(f"/worlds/{world}/entry").status_code == 404
+        latest = apply(0)
+        assert latest != first
+        assert (
+            client.put(
+                f"{path}/policy",
+                json={"enrollment": "closed", "version": 1},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.put(
+                f"{path}/applications/{latest}",
+                json={"status": "approved"},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.put(
+                f"{path}/policy",
+                json={"enrollment": "approval", "version": 2},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.put(
+                f"{path}/applications/{latest}",
+                json={"status": "approved"},
+            ).json()["status"]
+            == "approved"
+        )
+        player_world = player.post(f"/worlds/{world}/entry").json()
+        assert player_world["id"] != player.get(f"/worlds/{other}/player").json()["id"]
+        assert (
+            client.put(
+                f"{path}/policy",
+                json={"enrollment": "closed", "version": 3},
+            ).status_code
+            == 200
+        )
+        assert player.post(f"/worlds/{world}/entry").json() == player_world
+        events = [
+            event for event in client.get("/admin/audit").json() if event["world_id"] == world
+        ]
+        actions = [event["action"] for event in events]
+        assert actions.count("world.application_submitted") == 2
+        assert actions.count("world.application_rejected") == 1
+        assert actions.count("world.application_approved") == 1
+        assert username not in json.dumps(events)

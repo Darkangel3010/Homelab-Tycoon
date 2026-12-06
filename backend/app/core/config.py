@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     api_version: str = "v1"
     auth_secure_cookie: bool = True
     auth_session_hours: int = Field(default=12, ge=1, le=168)
-    auth_registration: Literal["public", "invitation", "approval"] = "public"
+    auth_registration: Literal["public", "invitation", "approval", "closed"] = "public"
     auth_rate_window: int = Field(default=300, ge=30, le=3600)
     auth_peer_limit: int = Field(default=120, ge=1)
     auth_identity_limit: int = Field(default=8, ge=1)
