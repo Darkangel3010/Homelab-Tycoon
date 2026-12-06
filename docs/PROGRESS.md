@@ -399,6 +399,52 @@ for continuity evidence, failure isolation and host handoff limits.
   final images. `git diff --check main...HEAD` passed.
 
 Prospective technology pace changes and preservation of reached release gates
-remain proposed and await maintainer approval. Existing technical debt
-remains tracked above. Independent re-review, hosted CI and owner acceptance
+were pending at this checkpoint and have since been approved as REV-014.
+Existing technical debt remains tracked above. Independent re-review, hosted CI and owner acceptance
 are pending. The next planned milestone is RM-004.
+
+## REV-014 technology pace acceptance
+
+Maintainer approved prospective technology pace changes after the six RM-003
+reliability fixes. Implementation commit
+`9d76e22fb0e9633cab143201c8306dd5a3db0ab2` covers REV-014, SIM-003, SIM-004,
+DM-001, API-041, API-043 and the technology clock foundation of MVP-026.
+
+- Pace controls settle under the previous rate with the worker's world lock,
+  preserve an exact rational era anchor, and audit the old and new rates.
+  Clock readers expose the current era and the highest reached release year.
+  Catalog enforcement remains planned for RM-004.
+- `alembic current` returned `20261206_0007 (head)`. A disposable database
+  downgraded through `20261205_0001` and upgraded again. The populated-state
+  regression preserved the whole era and sub-millisecond-derived fraction and
+  rejected a downgrade that would lose a reached release threshold.
+- `HT_PLATFORM_INTEGRATION=1 pytest -x tests/test_technology.py` passed **5**
+  against PostgreSQL and Valkey. The cases cover a 14-to-28-day rate change at
+  the year boundary and halfway through a year, repeated rate changes, no-op
+  controls, pause and recovery, independent simulation speed, preservation of
+  reached thresholds, and competing worker and administrator transactions.
+  A serial full run on a fresh PostgreSQL database passed **40 tests**.
+- `npx playwright test` passed **3 Chromium tests**. Locale validation,
+  formatting, lint, type checks, frontend production build, Hadolint and shell
+  syntax checks passed. The non-integration run passed **13 backend** and
+  **3 Vitest tests**. Earlier backend attempts hit transient PostgreSQL
+  statement and connection timeouts. The new migration fixture uses a
+  separate administrative connection with a timeout suited to database
+  creation and teardown. Application timeouts remain unchanged.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock`
+  found zero known vulnerabilities. Bandit and Gitleaks passed. Trivy
+  reported zero vulnerabilities across all six Compose images.
+- All six Compose services reached healthy status. A world with zero players
+  committed a scheduled event. Overlapping workers continued publishing
+  credit through replacement. Stopping every worker for five seconds froze
+  the watermark, and restarting restored credit without replaying the gap.
+  Valkey downtime left simulation advancing. PostgreSQL downtime failed
+  worker health and returned HTTP 503 readiness while liveness remained
+  HTTP 200. PostgreSQL restart restored readiness and simulation progress.
+  Forced Compose recreation preserved 1,860,632 simulation milliseconds,
+  18,606 technology milliseconds, 17 ticks, six events, and the synthetic
+  one-third-year anchor at 18,606,321 technology microseconds.
+
+The existing RM-003 debt items remain tracked above. Independent re-review,
+hosted CI and owner acceptance are pending. RM-004 is the next planned
+milestone.
