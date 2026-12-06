@@ -1,78 +1,120 @@
 # RM-003 simulation engine
 
-## Clock semantics
+## Clock semantics and continuity
 
-- **Real time** is PostgreSQL's UTC wall clock. It continues during maintenance and
-  appears in the authorized world clock view.
-- **Simulation time** is a persisted integer number of milliseconds since world
-  creation. Each due tick credits observed operational time up to one configured
-  tick interval, then applies the world's integer speed multiplier. A delay greater
-  than two intervals skips the gap. A faster world does not poll more frequently.
-- **Technology time** accumulates the same credited operational milliseconds
-  before the speed multiplier. The independent starting year and seconds per
-  technology year determine the displayed era. The defaults are 2000 and 14 days
-  per technology year. Changes to era configuration change the era projection at
-  the next read. They preserve both elapsed counters. Research and catalog rules
-  belong to later milestones.
-- Pausing, resuming, deactivating, reactivating and editing clock settings reset
-  the observation baseline while preserving elapsed clocks, completed effects and
-  deadlines. An administrator can apply configuration with a version check.
-- A starting or recovering worker establishes a fresh continuity baseline. It
-  skips each world's gap if the last observation predates that baseline. A
-  PostgreSQL restart or observed connectivity failure resets continuity. Healthy
-  peer workers can continue processing during a worker restart. In deployments
-  with uninterrupted PostgreSQL and only a brief undetected interruption, elapsed
-  time is bounded by the normal one-interval credit. There is no replay of a
-  detected platform outage or conversion of real downtime into SLA penalties.
-  Exact measured catch-up and SLA policy can be revisited with the maintainer
-  when SLA mechanics are introduced. The conservative default needs no change
-  to approved milestone scope.
+- **Real time** is PostgreSQL wall time, returned as a UTC instant. It continues
+  during maintenance. World eligibility and elapsed calculations use the
+  operational clock below, even when wall time steps forward or backward.
+- **Operational time** is a PostgreSQL watermark in microseconds. A separate
+  publisher samples Linux monotonic time every second. Its transaction
+  serializes on the continuity row and commits the watermark, clock-source
+  boot ID, monotonic sample and PostgreSQL restart identity together. Processing
+  can lag or skip locked worlds while publication continues.
+- **Simulation and technology time** are world-local. A tick settles all
+  operational credit since the prior world observation. Simulation time
+  multiplies that credit by the world's integer speed. Technology time uses
+  unscaled credit. Both retain sub-millisecond remainders in PostgreSQL.
+  Skipped tick samples and deferred world work preserve their accrued credit.
+- World creation and reactivation start at the latest committed operational
+  sample. An administrator's pause, resume, speed or cadence change serializes
+  with processing on the world row. A change settles the active interval at
+  the old speed before applying the new configuration. A resume starts at the
+  current baseline. A no-op keeps the version and baseline. Controls on the
+  publishing host can settle to the current monotonic instant while a publisher
+  is live. A control on another host uses the latest committed sample.
+- On the supported Compose deployment, publishers share a Linux boot and
+  monotonic namespace. PostgreSQL session advisory registrations provide
+  overlapping workers with continuous timing evidence. Losing the last
+  publisher session, restarting PostgreSQL, changing the publishing host, or
+  losing monotonic samples for 15 seconds starts a fresh observation segment.
+  World state still receives credit already committed before the gap.
+  Short interruptions that leave the publisher session alive and go
+  unobserved between samples are indistinguishable from normal operation.
+  A standby on a different host can process committed work and publish after
+  the previous host's publisher registrations disappear. Host handoff skips
+  the unobserved gap between monotonic domains. Use overlapping replacements
+  on the same host for lossless handoff. If a publishing host stalls while its
+  session stays open, fail health and stop that publisher before host failover.
+- Logical deadlines stay in the monotonic domain through wall time changes.
+  The API derives the displayed next tick instant from the current real time
+  and remaining logical duration on every read. Recovery credits recorded
+  operational time only. Future SLA accounting remains a separate decision.
 
-## Processing and isolation
+## Processing, fairness and failures
 
-PostgreSQL owns the clocks, scheduled deadlines, completions and event log. The
-worker claims one world per transaction in deadline order using skip-locked row
-locks. After locking, it rechecks the persisted deadline. It dispatches only due
-tasks for that world in stable deadline and key order. Tasks use unique world and
-task keys. An event record, completion and optional next occurrence commit with
-the clock. Rollback restores the prior state and retries preserve the same
-deterministic outcome. Event deadlines use simulation milliseconds independently
-of browser requests or worker poll frequency. Processing occurs on or after the
-first credited tick reaching the deadline and can lag under a bounded backlog.
+A world row lock serializes ticks, handlers and administrative transitions.
+Workers claim with skip-locked row locks and recheck eligibility after acquiring
+the lock. Runnable worlds are ordered by least recently dispatched, then by
+logical tick deadline and world ID. Each claim can settle a tick and dispatch a
+bounded task batch. Due tasks remain independently eligible after the tick, so
+follow-up batches drain overdue work without advancing the clocks twice. Task
+selection is ordered by durable simulation deadline and task key.
 
-The engine schedules a neutral diagnostic sample every 300 simulated seconds.
-Its versioned seed algorithm depends on the configured seed and the stable task
-key. Replay reproduces payloads for equivalent seeds, task keys and deadlines.
-Wall timestamps and event UUIDs identify the actual execution and are generated
-independently. The internal enqueue operation also supports one-shot events.
-The only handler in RM-003 is the sample. Hardware, billing, incidents, and
-external delivery adapters belong to later milestones.
+PostgreSQL owns scheduled deadlines, completions and the world-scoped event log.
+Each recurring series has a stable world-local identity. The first occurrence
+uses its scheduling key. Successors use an unambiguous series/deadline key in a
+reserved namespace and have a unique world, series and deadline constraint.
+The built-in series produces neutral diagnostic samples every 300 simulated
+seconds. Outcomes use a versioned seed algorithm and stable occurrence keys.
+Event UUIDs and real timestamps describe the actual execution.
+
+A task savepoint groups the event, completion and successor. Handler failure
+rolls back these writes and durably defers the failed occurrence by one
+operational second, then two seconds on a second failure. A third failure
+quarantines the occurrence. Its series stops scheduling successors at that
+occurrence. Unrelated eligible work continues. PostgreSQL connectivity and
+transaction failures restart processing without assigning a handler failure.
+If the outer transaction is interrupted, effects and failure accounting roll
+back with it. An already committed occurrence cannot execute again.
 
 ## API and operations
 
-- `GET /api/v1/worlds/{world_id}/simulation` is an authorized player snapshot
-  that requires world entry and the existing browser cookie. The selected-world
-  panel reads committed snapshots in English or German.
-- `GET /api/v1/admin/worlds/{world_id}/simulation` provides scoped diagnostics
-  including observed time, next tick and next task deadline.
-- `PATCH /api/v1/admin/worlds/{world_id}/simulation` is an audited, versioned
-  configuration operation restricted to world administrators. Cookie and CSRF
-  requirements apply. Clients cannot assign elapsed time, completions or events.
-- `GET /api/v1/admin/worlds/{world_id}/simulation/events` returns the latest 25
-  diagnostic events for that world. The OpenAPI document describes the contracts.
+Player clock snapshots require world entry and the existing browser cookie.
+World administrators can inspect simulation diagnostics and recent events
+through the versioned API. Versioned controls remain audited and require the
+cookie and CSRF header. Clients can request configuration updates. Elapsed
+time, events and outcomes remain server-authoritative. The selected-world
+panel renders committed clock snapshots in English and German.
 
-Compose starts `worker` without publishing a port. Use `docker compose ps worker`
-and `docker compose logs worker` to see worker health and structured processing or
-database error records. The health probe checks the local loop heartbeat and
-PostgreSQL access. The API has its own readiness contract. Valkey is not in the
-worker's processing path. `SIM_POLL_SECONDS`, `SIM_WORLD_BATCH` and
-`SIM_TASK_BATCH` bound each worker's polling and transaction work. Clock tick
-intervals are configured per world. Backlog can be identified by comparing a
-world's next task deadline to its committed elapsed time.
+- `python -m app.simulation.worker --live` checks recent local processing loop
+  activity using a monotonic heartbeat. The limit is three poll intervals plus
+  five seconds.
+- `python -m app.simulation.worker --health` also checks PostgreSQL, the
+  continuity sample, overdue ticks or runnable backlog, and quarantined
+  occurrences. Active worlds fail progress health when continuity expires,
+  a tick or runnable backlog is overdue by more than the greater of 15 seconds
+  and the loop heartbeat limit, or an active world has a quarantined
+  occurrence. A healthy empty deployment or a deployment with only paused or
+  inactive worlds has no progress obligation. The Compose worker probe uses
+  this combined health check.
+- Inspect `docker compose ps worker`, structured publisher, processing and
+  task failure logs, and the world-admin simulation API. The API reports the
+  next wall-time tick projection, pending task deadline and quarantine count.
+  Failure logs carry world ID, attempt number, quarantine state and exception
+  type. Inspect quarantined rows in PostgreSQL with an operator account after
+  correcting the handler. Schedule controlled recovery with verified backups.
+- `SIM_POLL_SECONDS`, `SIM_WORLD_BATCH` and `SIM_TASK_BATCH` bound worker cadence
+  and transaction work. Publishers use a separate fixed cadence. Valkey is
+  outside the authoritative processing path.
 
-Revision `20261206_0005` initializes clocks and diagnostic schedules for current
-worlds and automatically initializes newly created worlds. Before schema
-rollback, stop the worker and API writers and take a verified PostgreSQL backup.
-Downgrading removes simulation records and preserves RM-002 worlds and identities.
-Follow the additional closed-world rules in [Core platform operations](CORE_PLATFORM.md)
-for downgrade below revision 0004.
+Revision `20261206_0006` preserves prior clocks, scheduled keys and committed
+events while adding operational and retry state. Rollback requires stopped
+writers and a verified PostgreSQL backup. Rolling back to revision 0005 loses
+continuity, fractional remainder, retry and quarantine details. Terminal
+quarantines become legacy completed records to prevent accidental dispatch.
+Use the newer worker for general recurring-series processing. Rolling back
+below revision 0005 removes simulation records and preserves RM-002 worlds and
+identities. See [core platform operations](CORE_PLATFORM.md) for earlier schemas.
+
+## Proposed technology pace clarification
+
+Pending maintainer approval. Make seconds-per-technology-year edits
+prospective. Settle the prior rate at the change boundary and persist enough
+precision to preserve the whole and fractional accrued era position. Apply
+the new rate from that position. Keep previously reached technology release
+gates available and record the actor, scoped world and rate change in the audit
+log. Adoption would affect SIM-003, technology clock persistence and the
+administrative API contract. Release gate integration belongs to the catalog
+milestone. The current projection still divides the accumulated technology
+time by the current seconds-per-year setting and can move the displayed era
+backward after a rate increase.

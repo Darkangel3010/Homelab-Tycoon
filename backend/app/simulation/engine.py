@@ -1,12 +1,18 @@
 """Process one world per transaction with the world row as the serialization lock."""
 
-from datetime import datetime, timedelta
+import logging
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, RowMapping, text
+from sqlalchemy.exc import DBAPIError
 
 from app.platform.security import row
+from app.simulation.continuity import Reading
+
+logger = logging.getLogger(__name__)
+OCCURRENCE_PREFIX = "occurrence:"
+MAX_FAILURES = 3
 
 
 def seed_sample(seed: int, task_key: str) -> int:
@@ -17,96 +23,192 @@ def seed_sample(seed: int, task_key: str) -> int:
 def enqueue_sample(
     conn: Connection, world: UUID, key: str, due_ms: int, repeat_ms: int | None = None
 ) -> None:
-    """Schedule an internal event. Identical retries are safe, conflicting reuse is rejected."""
-    values = {"world": world, "key": key, "due": due_ms, "repeat": repeat_ms}
+    """Schedule an initial occurrence with an application-supplied series identity."""
+    if key.startswith(OCCURRENCE_PREFIX):
+        raise ValueError("Reserved simulation occurrence key")
+    _enqueue(conn, world, key, due_ms, repeat_ms, key if repeat_ms is not None else None)
+
+
+def _enqueue(
+    conn: Connection, world: UUID, key: str, due_ms: int, repeat_ms: int | None, series: str | None
+) -> None:
+    values = dict(world=world, key=key, due=due_ms, repeat=repeat_ms, series=series)
     conn.execute(
-        text("""INSERT INTO simulation.tasks (world_id,task_key,due_ms,kind,repeat_ms)
-                VALUES (:world,:key,:due,'sample',:repeat) ON CONFLICT DO NOTHING"""),
+        text("""INSERT INTO simulation.tasks (world_id,task_key,due_ms,kind,repeat_ms,series_key)
+                VALUES (:world,:key,:due,'sample',:repeat,:series) ON CONFLICT DO NOTHING"""),
         values,
     )
     existing = row(
         conn,
         """SELECT 1 FROM simulation.tasks WHERE world_id=:world AND task_key=:key
-             AND due_ms=:due AND repeat_ms IS NOT DISTINCT FROM CAST(:repeat AS bigint)""",
+             AND due_ms=:due AND repeat_ms IS NOT DISTINCT FROM CAST(:repeat AS bigint)
+             AND series_key IS NOT DISTINCT FROM CAST(:series AS text)""",
         **values,
     )
     if existing is None:
         raise ValueError("Simulation task key already has a different deadline or recurrence")
 
 
+def settle_clock(conn: Connection, clock: RowMapping, reading: Reading, *, tick: bool) -> int:
+    operational = max(clock.operational_us, reading.operational_us)
+    credit = operational - clock.operational_us
+    elapsed, elapsed_remainder = divmod(clock.elapsed_remainder_us + credit * clock.speed, 1000)
+    tech, tech_remainder = divmod(clock.technology_remainder_us + credit, 1000)
+    interval_us = clock.tick_seconds * 1_000_000
+    next_tick = clock.next_tick_us
+    if tick:
+        # Keep the cadence, skipping only redundant samples of an already-accounted interval.
+        next_tick += (1 + (operational - next_tick) // interval_us) * interval_us
+    conn.execute(
+        text("""UPDATE simulation.clocks
+                SET elapsed_ms=elapsed_ms+:elapsed, elapsed_remainder_us=:elapsed_remainder,
+                    technology_ms=technology_ms+:tech, technology_remainder_us=:tech_remainder,
+                    tick_count=tick_count+:tick,observed_at=:wall, operational_us=:operational,
+                    next_tick_us=:next
+                WHERE world_id=:world"""),
+        dict(
+            elapsed=elapsed,
+            elapsed_remainder=elapsed_remainder,
+            tech=tech,
+            tech_remainder=tech_remainder,
+            tick=int(tick and credit > 0),
+            wall=reading.wall,
+            operational=operational,
+            next=next_tick,
+            world=clock.world_id,
+        ),
+    )
+    return int(credit)
+
+
+def _complete(conn: Connection, clock: RowMapping, task: RowMapping, reading: Reading) -> None:
+    conn.execute(
+        text("""INSERT INTO simulation.events
+                   (world_id,task_key,simulation_ms,occurred_at,sample)
+                VALUES (:world,:key,:due,:now,:sample)"""),
+        dict(
+            world=clock.world_id,
+            key=task.task_key,
+            due=task.due_ms,
+            now=reading.wall,
+            sample=seed_sample(clock.seed, task.task_key),
+        ),
+    )
+    conn.execute(
+        text("""UPDATE simulation.tasks SET completed_at=:now
+                WHERE world_id=:world AND task_key=:key"""),
+        dict(world=clock.world_id, key=task.task_key, now=reading.wall),
+    )
+    if task.repeat_ms is not None:
+        due = task.due_ms + task.repeat_ms
+        series = task.series_key
+        _enqueue(
+            conn,
+            clock.world_id,
+            f"{OCCURRENCE_PREFIX}{len(series)}:{series}:{due}",
+            due,
+            task.repeat_ms,
+            series,
+        )
+
+
+def _record_failure(
+    conn: Connection, world: UUID, task: RowMapping, reading: Reading, error: Exception
+) -> None:
+    failures = task.failures + 1
+    quarantine = failures >= MAX_FAILURES
+    conn.execute(
+        text("""UPDATE simulation.tasks SET failures=:failures,retry_at_us=:retry,
+                    quarantined_at=:quarantined WHERE world_id=:world AND task_key=:key"""),
+        dict(
+            failures=failures,
+            retry=reading.operational_us + (2 ** (failures - 1)) * 1_000_000,
+            quarantined=reading.wall if quarantine else None,
+            world=world,
+            key=task.task_key,
+        ),
+    )
+    logger.warning(
+        "simulation.task_failure world_id=%s attempt=%s quarantined=%s error_type=%s",
+        world,
+        failures,
+        quarantine,
+        type(error).__name__,
+    )
+
+
 def advance_one(
-    conn: Connection, now: datetime, continuous_since: datetime, task_limit: int
+    conn: Connection, reading: Reading, task_limit: int
 ) -> tuple[UUID, int, int] | None:
+    if not reading.current:
+        return None
+    operational = reading.operational_us
     candidate = row(
         conn,
         """SELECT c.world_id FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id
-           WHERE w.active AND NOT c.paused AND c.next_tick_at <= :now
-           ORDER BY c.next_tick_at,c.world_id LIMIT 1 FOR NO KEY UPDATE OF w SKIP LOCKED""",
-        now=now,
+            WHERE w.active AND NOT c.paused AND c.operational_us<=:operational
+                AND (c.next_tick_us<=:operational OR EXISTS (
+                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
+                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
+                )) ORDER BY c.last_dispatched,c.next_tick_us,c.world_id
+            LIMIT 1 FOR NO KEY UPDATE OF w SKIP LOCKED""",
+        operational=operational,
     )
     if candidate is None:
         return None
-    # A previous holder may have committed between the candidate snapshot and lock.
     clock = row(
         conn,
         """SELECT c.* FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id
-           WHERE c.world_id=:world AND w.active AND NOT c.paused AND c.next_tick_at<=:now""",
+            WHERE c.world_id=:world AND w.active AND NOT c.paused AND c.operational_us<=:operational
+                AND (c.next_tick_us<=:operational OR EXISTS (
+                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
+                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
+                ))""",
         world=candidate.world_id,
-        now=now,
+        operational=operational,
     )
     if clock is None:
         return None
-
-    gap_ms = (now - clock.observed_at) // timedelta(milliseconds=1)
-    interval_ms = clock.tick_seconds * 1000
-    healthy = continuous_since <= clock.observed_at and 0 <= gap_ms <= 2 * interval_ms
-    credited = min(gap_ms, interval_ms) if healthy else 0
-    elapsed = clock.elapsed_ms + credited * clock.speed
-    conn.execute(
-        text("""UPDATE simulation.clocks
-                SET elapsed_ms=:elapsed,technology_ms=technology_ms+:credited,
-                    tick_count=tick_count+:tick,observed_at=:now,next_tick_at=:next
-                WHERE world_id=:world"""),
-        {
-            "elapsed": elapsed,
-            "credited": credited,
-            "tick": int(credited > 0),
-            "now": now,
-            "next": now + timedelta(seconds=clock.tick_seconds),
-            "world": clock.world_id,
-        },
-    )
+    credit = 0
+    if clock.next_tick_us <= operational:
+        credit = settle_clock(conn, clock, reading, tick=True)
     processed = 0
     for _ in range(task_limit):
         task = row(
             conn,
-            """SELECT task_key,due_ms,repeat_ms FROM simulation.tasks
-               WHERE world_id=:world AND completed_at IS NULL AND due_ms<=:elapsed
-               ORDER BY due_ms,task_key LIMIT 1""",
+            """SELECT t.* FROM simulation.tasks t JOIN simulation.clocks c USING (world_id)
+                WHERE t.world_id=:world AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
+                ORDER BY due_ms,task_key LIMIT 1""",
             world=clock.world_id,
-            elapsed=elapsed,
+            operational=operational,
         )
         if task is None:
             break
-        conn.execute(
-            text("""INSERT INTO simulation.events
-                       (world_id,task_key,simulation_ms,occurred_at,sample)
-                    VALUES (:world,:key,:due,:now,:sample)"""),
-            {
-                "world": clock.world_id,
-                "key": task.task_key,
-                "due": task.due_ms,
-                "now": now,
-                "sample": seed_sample(clock.seed, task.task_key),
-            },
-        )
-        conn.execute(
-            text("""UPDATE simulation.tasks SET completed_at=:now
-                    WHERE world_id=:world AND task_key=:key"""),
-            {"world": clock.world_id, "key": task.task_key, "now": now},
-        )
-        if task.repeat_ms is not None:
-            due = task.due_ms + task.repeat_ms
-            enqueue_sample(conn, clock.world_id, f"periodic:{due}", due, task.repeat_ms)
-        processed += 1
-    return clock.world_id, credited, processed
+        try:
+            with conn.begin_nested():
+                _complete(conn, clock, task, reading)
+        except Exception as error:
+            if isinstance(error, DBAPIError) and (
+                error.connection_invalidated
+                or getattr(error.orig, "sqlstate", None)
+                in {"40001", "40P01", "57P01", "57P02", "57P03"}
+            ):
+                raise
+            _record_failure(conn, clock.world_id, task, reading, error)
+        else:
+            processed += 1
+    conn.execute(
+        text("""UPDATE simulation.clocks c
+                SET last_dispatched=nextval('simulation.dispatch_order'),
+                backlog_since_us=CASE WHEN EXISTS (
+                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
+                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
+                ) THEN coalesce(c.backlog_since_us,:operational) END
+                WHERE c.world_id=:world"""),
+        dict(operational=operational, world=clock.world_id),
+    )
+    return clock.world_id, credit, processed

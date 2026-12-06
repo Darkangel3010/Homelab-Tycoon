@@ -11,6 +11,8 @@ from sqlalchemy import Connection, text
 from app.platform.enrollment import manage_world
 from app.platform.security import DB, Browser, BrowserWrite, PlatformError, audit, row, unavailable
 from app.platform.worlds import player_context
+from app.simulation.continuity import boot_id, committed, observe
+from app.simulation.engine import settle_clock
 
 router = APIRouter(tags=["simulation"])
 
@@ -45,6 +47,7 @@ class Diagnostics(Clock):
     tick_seconds: int
     next_tick_at: datetime
     next_task_ms: int | None
+    quarantined_tasks: int
     start_year: int
     technology_year_seconds: int
 
@@ -64,26 +67,37 @@ def recent_events(world_id: UUID, conn: DB, actor: Browser) -> list[Event]:
     manage_world(conn, world_id, actor)
     events = conn.execute(
         text("""SELECT *, 'sample.v1' AS event_type FROM simulation.events WHERE world_id=:world
-                ORDER BY occurred_at DESC,id DESC LIMIT 25"""),
+                ORDER BY occurred_at DESC,simulation_ms DESC,task_key DESC LIMIT 25"""),
         {"world": world_id},
     ).mappings()
     return [Event.model_validate(event) for event in events]
 
 
 def snapshot(conn: Connection, world: UUID) -> Diagnostics:
+    reading = committed(conn, boot_id())
     result = row(
         conn,
-        """SELECT c.*, clock_timestamp() AS real_time,
+        """SELECT c.world_id,c.observed_at,c.elapsed_ms,c.technology_ms,c.speed,c.tick_count,
+                  c.paused,c.version,c.tick_seconds,c.start_year,c.technology_year_seconds,
+                  CAST(:wall AS timestamptz) AS real_time,
+                  CAST(:wall AS timestamptz) +
+                    (c.next_tick_us - :operational) * interval '1 microsecond' AS next_tick_at,
+                  (SELECT count(*) FROM simulation.tasks t WHERE t.world_id=c.world_id
+                      AND t.quarantined_at IS NOT NULL) AS quarantined_tasks,
                   c.start_year + c.technology_ms / (1000::bigint*c.technology_year_seconds)
                      AS technology_year,
                   CASE WHEN NOT w.active THEN 'inactive' WHEN c.paused THEN 'paused'
-                       WHEN clock_timestamp() > c.next_tick_at
-                           + make_interval(secs => greatest(c.tick_seconds, 15)) THEN 'delayed'
+                       WHEN NOT :current OR :operational > c.next_tick_us
+                           + greatest(c.tick_seconds, 15) * 1000000::bigint THEN 'delayed'
                        ELSE 'running' END AS status,
                   (SELECT due_ms FROM simulation.tasks t WHERE t.world_id=c.world_id
-                      AND completed_at IS NULL ORDER BY due_ms,task_key LIMIT 1) AS next_task_ms
+                      AND completed_at IS NULL AND quarantined_at IS NULL
+                      ORDER BY due_ms,task_key LIMIT 1) AS next_task_ms
            FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id WHERE w.id=:world""",
         world=world,
+        wall=reading.wall,
+        operational=reading.operational_us,
+        current=reading.current,
     )
     if result is None:
         unavailable()
@@ -104,21 +118,44 @@ def diagnostics(world_id: UUID, conn: DB, actor: Browser) -> Diagnostics:
 
 @router.patch("/admin/worlds/{world_id}/simulation")
 def update_clock(world_id: UUID, changes: Control, conn: DB, actor: BrowserWrite) -> Diagnostics:
-    manage_world(conn, world_id, actor)
-    updated = row(
-        conn,
-        """UPDATE simulation.clocks SET paused=coalesce(:paused,paused),
-               speed=coalesce(:speed,speed),
-               tick_seconds=coalesce(:tick_seconds,tick_seconds),
+    world = manage_world(conn, world_id, actor)
+    clock = row(conn, "SELECT * FROM simulation.clocks WHERE world_id=:world", world=world_id)
+    if clock is None:
+        unavailable()
+    if clock.version != changes.version:
+        raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
+    settings = {
+        field: value
+        for field, value in changes.model_dump(exclude={"version"}, exclude_none=True).items()
+        if clock[field] != value
+    }
+    if not settings:
+        return snapshot(conn, world_id)
+    if {"paused", "speed", "tick_seconds"} & settings.keys():
+        reading = observe(conn, boot_id(), publish=False)
+        if world.active and not clock.paused:
+            settle_clock(conn, clock, reading, tick=False)
+        operational = max(clock.operational_us, reading.operational_us)
+        conn.execute(
+            text("""UPDATE simulation.clocks SET operational_us=:operational,
+                        next_tick_us=:next, observed_at=:wall,
+                        backlog_since_us=CASE WHEN NOT :pause_changed THEN backlog_since_us END
+                    WHERE world_id=:world"""),
+            dict(
+                operational=operational,
+                wall=reading.wall,
+                world=world_id,
+                pause_changed="paused" in settings,
+                next=operational + settings.get("tick_seconds", clock.tick_seconds) * 1_000_000,
+            ),
+        )
+    conn.execute(
+        text("""UPDATE simulation.clocks SET paused=coalesce(:paused,paused),
+               speed=coalesce(:speed,speed), tick_seconds=coalesce(:tick_seconds,tick_seconds),
                start_year=coalesce(:start_year,start_year),
                technology_year_seconds=coalesce(:technology_year_seconds,technology_year_seconds),
-               seed=coalesce(:seed,seed), observed_at=clock_timestamp(),
-               next_tick_at=clock_timestamp(), version=version+1
-           WHERE world_id=:world AND version=:version RETURNING world_id""",
-        world=world_id,
-        **changes.model_dump(),
+               seed=coalesce(:seed,seed),version=version+1 WHERE world_id=:world"""),
+        dict(world=world_id, **changes.model_dump(exclude={"version"})),
     )
-    if updated is None:
-        raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
     audit(conn, "world.simulation_configured", actor.account, world=world_id, target=world_id)
     return snapshot(conn, world_id)
