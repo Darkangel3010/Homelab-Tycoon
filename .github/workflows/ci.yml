@@ -60,16 +60,33 @@ jobs:
         with:
           node-version: "22.14.0"
       - run: docker compose config --quiet
-      - run: docker compose build
-      - run: docker compose up -d --wait --wait-timeout 120
-      - run: |
-          docker compose exec -T backend alembic current | grep -F '(head)'
+      - run: docker compose -f compose.yaml -f compose.acceptance.yaml build
+      - run: docker compose -f compose.yaml -f compose.acceptance.yaml up -d --wait --wait-timeout 120
+      - name: Verify reversible platform migration
+        run: |
+          docker compose exec -T backend alembic current | grep -F '20261206_0002 (head)'
+          docker compose exec -T backend alembic downgrade 20261205_0001
+          docker compose exec -T backend alembic current | grep -F '20261205_0001'
+          docker compose exec -T backend alembic upgrade head
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - name: Test against PostgreSQL and Valkey
+        env:
+          HT_PLATFORM_INTEGRATION: "1"
+          DATABASE_URL: postgresql+psycopg://homelab:change-me-for-local-development@127.0.0.1:15432/homelab_tycoon
+          VALKEY_URL: redis://127.0.0.1:16379/0
+        run: |
+          pip install --requirement requirements-dev.lock
+          pytest tests
+        working-directory: backend
       - run: |
           npm ci
           npx playwright install --with-deps chromium
           npx playwright test
+        env:
+          HT_ACCEPTANCE_MAIL: http://127.0.0.1:18025
         working-directory: frontend
-      - name: Scan the four Compose images
+      - name: Scan runtime images and the acceptance mail fixture
         run: |
           cd "$RUNNER_TEMP"
           curl --fail --location --silent --show-error --retry 3 \
@@ -79,9 +96,9 @@ jobs:
             | sha256sum --check
           tar -xzf trivy.tar.gz trivy
           cd "$GITHUB_WORKSPACE"
-          PATH="$RUNNER_TEMP:$PATH" bash scripts/scan-compose-images.sh
+          PATH="$RUNNER_TEMP:$PATH" bash scripts/scan-compose-images.sh -f compose.yaml -f compose.acceptance.yaml
       - if: always()
-        run: docker compose down
+        run: docker compose -f compose.yaml -f compose.acceptance.yaml down
 
   secrets:
     runs-on: ubuntu-24.04

@@ -1,0 +1,26 @@
+export type Account = { username: string; role: string };
+export type World = { id: string; name: string };
+export type Player = { id: string; world_id: string };
+
+export class PlatformError extends Error {
+  constructor(public readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+export async function platform<T>(
+  path: string,
+  method = "GET",
+  body?: Record<string, string>,
+): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, {
+    method,
+    headers: {
+      "X-Homelab-Request": "1",
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) throw new PlatformError(response.status);
+  return ([202, 204].includes(response.status) ? undefined : await response.json()) as T;
+}

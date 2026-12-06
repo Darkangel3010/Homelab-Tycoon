@@ -35,6 +35,18 @@ services:
       DATABASE_URL: >-
         ${DATABASE_URL:-postgresql+psycopg://homelab:change-me-for-local-development@postgres:5432/homelab_tycoon}
       VALKEY_URL: ${VALKEY_URL:-redis://valkey:6379/0}
+      AUTH_SECURE_COOKIE: ${AUTH_SECURE_COOKIE:-false}
+      AUTH_REGISTRATION: ${AUTH_REGISTRATION:-public}
+      AUTH_SESSION_HOURS: ${AUTH_SESSION_HOURS:-12}
+      AUTH_RATE_WINDOW: ${AUTH_RATE_WINDOW:-300}
+      AUTH_PEER_LIMIT: ${AUTH_PEER_LIMIT:-120}
+      AUTH_IDENTITY_LIMIT: ${AUTH_IDENTITY_LIMIT:-8}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_SENDER: ${SMTP_SENDER:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

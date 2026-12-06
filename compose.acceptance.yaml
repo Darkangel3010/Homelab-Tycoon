@@ -1,0 +1,23 @@
+# Use only with a fresh, isolated Compose project and synthetic data.
+services:
+  backend:
+    environment:
+      SMTP_HOST: mail
+      SMTP_PORT: "1025"
+      SMTP_STARTTLS: "false"
+      SMTP_SENDER: platform@example.test
+    depends_on:
+      mail:
+        condition: service_started
+  postgres:
+    ports:
+      - "127.0.0.1:15432:5432"
+  valkey:
+    ports:
+      - "127.0.0.1:16379:6379"
+  mail:
+    build:
+      context: ./deployment/docker
+      dockerfile: mailpit.Dockerfile
+    ports:
+      - "127.0.0.1:18025:8025"

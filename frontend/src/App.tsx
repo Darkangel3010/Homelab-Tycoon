@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { fetchSystemStatus, type ServiceStatus } from "./api/client";
 import { locales } from "./i18n/resources";
+import { Platform } from "./Platform";
 
 export function App(): JSX.Element {
   const { i18n, t } = useTranslation();
@@ -43,6 +44,7 @@ export function App(): JSX.Element {
       {status ? <p>{t("api.status_healthy", { version: status.api_version })}</p> : null}
       {error ? <p role="alert">{t("errors.api_unavailable")}</p> : null}
       {!status && !error ? <p>{t("api.status_loading")}</p> : null}
+      <Platform />
     </main>
   );
 }
