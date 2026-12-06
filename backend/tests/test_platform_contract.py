@@ -44,7 +44,13 @@ async def test_versioned_router_errors_preserve_allow_header() -> None:
         assert missing.status_code == 404
         assert wrong_method.status_code == 405
         assert wrong_method.headers["allow"] == "POST"
-        for response, code in ((missing, "NOT_FOUND"), (wrong_method, "METHOD_NOT_ALLOWED")):
+        multi_method = await client.options("/api/v1/admin/worlds")
+        assert set(multi_method.headers["allow"].split(", ")) == {"GET", "POST"}
+        for response, code in (
+            (missing, "NOT_FOUND"),
+            (wrong_method, "METHOD_NOT_ALLOWED"),
+            (multi_method, "METHOD_NOT_ALLOWED"),
+        ):
             error = response.json()["error"]
             assert error["code"] == code
             assert error["request_id"] == response.headers["x-request-id"]

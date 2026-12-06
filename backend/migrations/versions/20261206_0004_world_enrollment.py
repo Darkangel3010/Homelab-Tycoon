@@ -49,6 +49,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE worlds.worlds, worlds.access_grants, worlds.players IN ACCESS EXCLUSIVE MODE")
+    op.execute("""DO $$
+                  BEGIN
+                    IF EXISTS (
+                      SELECT 1 FROM worlds.worlds w
+                      JOIN worlds.access_grants g ON g.world_id=w.id
+                      LEFT JOIN worlds.players p ON p.world_id=g.world_id AND p.account_id=g.account_id
+                      WHERE w.enrollment='closed' AND p.id IS NULL
+                    ) THEN
+                      RAISE EXCEPTION 'Cannot downgrade: closed worlds have grants without players'
+                        USING HINT = 'Back up the database and revoke affected grants before rollback.';
+                    END IF;
+                  END $$""")
     op.drop_table("enrollment_applications", schema="worlds")
     op.drop_table("enrollment_invitations", schema="worlds")
     op.execute("UPDATE worlds.access_grants SET role='operator' WHERE role='administrator'")

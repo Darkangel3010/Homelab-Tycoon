@@ -8,9 +8,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import iter_route_contexts
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
 from app.api.routes import APIError, ErrorEnvelope, router
 from app.db.session import close_database
@@ -114,10 +116,21 @@ async def routing_error(request: Request, exc: StarletteHTTPException) -> Respon
                 exc.headers,
             )
         if exc.status_code == 405:
+            headers = dict(exc.headers or {})
+            # Starlette generates Allow using the first partial route match.
+            methods = {
+                method
+                for route in iter_route_contexts(request.app.router.routes)
+                if route.matches(request.scope)[0] == Match.PARTIAL
+                for method in route.methods or ()
+            }
+            if methods:
+                headers = {key: value for key, value in headers.items() if key.lower() != "allow"}
+                headers["Allow"] = ", ".join(sorted(methods))
             return await platform_error(
                 request,
                 PlatformError(405, "METHOD_NOT_ALLOWED", message_key="errors.method_not_allowed"),
-                exc.headers,
+                headers,
             )
     return await http_exception_handler(request, exc)
 

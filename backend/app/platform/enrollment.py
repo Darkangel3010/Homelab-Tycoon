@@ -88,12 +88,16 @@ def require_policy(world: RowMapping, policy: Enrollment) -> None:
         enrollment_conflict()
 
 
-def already_authorized(conn: Connection, world_id: UUID, account: UUID) -> bool:
+def has_world_access(conn: Connection, world: RowMapping, account: UUID) -> bool:
     return (
         row(
             conn,
-            "SELECT id FROM worlds.players WHERE world_id=:world AND account_id=:account",
-            world=world_id,
+            """SELECT 1 WHERE EXISTS (SELECT 1 FROM worlds.access_grants
+               WHERE world_id=:world AND account_id=:account)
+               OR (:listed AND EXISTS (SELECT 1 FROM worlds.players
+               WHERE world_id=:world AND account_id=:account))""",
+            world=world.id,
+            listed=world.access == "open",
             account=account,
         )
         is not None
@@ -169,7 +173,8 @@ def queue(world_id: UUID, conn: DB, actor: Browser) -> EnrollmentQueue:
 
 @router.post("/worlds/{world_id}/enrollment/invitations", status_code=201)
 def invite(world_id: UUID, body: InvitationRequest, conn: DB, actor: BrowserWrite) -> Invitation:
-    require_policy(manage_world(conn, world_id, actor), "invitation")
+    world = manage_world(conn, world_id, actor)
+    require_policy(world, "invitation")
     account = row(
         conn,
         "SELECT id,username FROM identity.accounts WHERE username=:username AND approved",
@@ -177,7 +182,7 @@ def invite(world_id: UUID, body: InvitationRequest, conn: DB, actor: BrowserWrit
     )
     if account is None:
         missing()
-    if already_authorized(conn, world_id, account.id):
+    if has_world_access(conn, world, account.id):
         enrollment_conflict()
     expired = row(
         conn,
@@ -268,7 +273,7 @@ def apply(world_id: UUID, conn: DB, actor: BrowserWrite) -> Application:
     ):
         missing()
     require_policy(world, "approval")
-    if already_authorized(conn, world_id, actor.account):
+    if has_world_access(conn, world, actor.account):
         enrollment_conflict()
     application = row(
         conn,

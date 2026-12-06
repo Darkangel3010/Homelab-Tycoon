@@ -70,6 +70,7 @@
     "main_world": "Main world",
     "private_world": "Private world",
     "development_world": "Development world",
+    "initial_policy": "Initial enrollment policy",
     "create_world": "Create world",
     "select_world": "Select a world",
     "world_id": "World ID",

@@ -663,3 +663,104 @@ def test_application_decisions_and_platform_closure_are_independent(
         assert actions.count("world.application_rejected") == 1
         assert actions.count("world.application_approved") == 1
         assert username not in json.dumps(events)
+
+
+def test_world_withdrawal_serializes_and_fresh_readmission_reuses_identity(
+    client: TestClient,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    create_login(client, "administrator")
+    world = client.post("/admin/worlds", json={"name": "Readmission fixture"}).json()["id"]
+    path = f"/worlds/{world}"
+    enrollment = f"{path}/enrollment"
+    with TestClient(app, base_url=client.base_url, headers=HEADERS) as player:
+        username, _, _ = create_login(player)
+        account = client.get(f"/admin/accounts/{username}").json()["id"]
+        grant = f"/admin/worlds/{world}/access/{account}"
+        invitation = client.post(f"{enrollment}/invitations", json={"username": username})
+        assert invitation.status_code == 201
+        stale = f"{enrollment}/invitations/{invitation.json()['id']}/redeem"
+        assert client.put(grant, json={"role": "player"}).status_code == 204
+        joined = player.post(f"{path}/entry")
+        assert joined.status_code == 200
+        identity = joined.json()
+        issued = player.post(f"{path}/tokens", json={})
+        assert issued.status_code == 201
+        token = issued.json()["token"]
+        barrier = Barrier(2, timeout=5)
+
+        def redeem() -> int:
+            with TestClient(app, base_url=client.base_url, headers=HEADERS) as contender:
+                contender.cookies.set(COOKIE, player.cookies[COOKIE])
+                barrier.wait()
+                return contender.post(stale).status_code
+
+        with ThreadPoolExecutor() as pool:
+            redemption = pool.submit(redeem)
+            barrier.wait()
+            assert client.delete(grant).status_code == 204
+            assert redemption.result(timeout=10) in (200, 409)
+        assert player.get(f"{path}/player").status_code == 404
+        assert player.post(stale).status_code == 409
+
+        fresh = client.post(f"{enrollment}/invitations", json={"username": username})
+        assert fresh.status_code == 201
+        assert (
+            player.post(f"{enrollment}/invitations/{fresh.json()['id']}/redeem").json() == identity
+        )
+        assert (
+            player.get(f"{path}/player", headers={"Authorization": f"Bearer {token}"}).status_code
+            == 401
+        )
+        assert client.delete(grant).status_code == 204
+        assert (
+            client.put(
+                f"{enrollment}/policy", json={"enrollment": "approval", "version": 1}
+            ).status_code
+            == 200
+        )
+        request = player.post(f"{enrollment}/applications")
+        assert request.status_code == 200
+        old_decision = f"{enrollment}/applications/{request.json()['id']}"
+        assert client.put(grant, json={"role": "player"}).status_code == 204
+        assert client.delete(grant).status_code == 204
+        assert client.put(old_decision, json={"status": "approved"}).status_code == 409
+        fresh_request = player.post(f"{enrollment}/applications")
+        assert fresh_request.status_code == 200
+        assert fresh_request.json()["id"] != request.json()["id"]
+        decision = f"{enrollment}/applications/{fresh_request.json()['id']}"
+        assert client.put(decision, json={"status": "approved"}).status_code == 200
+        assert player.get(f"{path}/player").json() == identity
+        assert (
+            player.get(f"{path}/player", headers={"Authorization": f"Bearer {token}"}).status_code
+            == 401
+        )
+        assert client.delete(grant).status_code == 204
+        assert client.put(decision, json={"status": "approved"}).status_code == 409
+        assert player.get(f"{path}/player").status_code == 404
+
+        # Deterministically cover withdrawal before redemption, including its audit event.
+        assert (
+            client.put(
+                f"{enrollment}/policy", json={"enrollment": "invitation", "version": 2}
+            ).status_code
+            == 200
+        )
+        outstanding = client.post(f"{enrollment}/invitations", json={"username": username})
+        assert outstanding.status_code == 201
+        invitation_id = outstanding.json()["id"]
+        assert client.put(grant, json={"role": "player"}).status_code == 204
+        assert client.delete(grant).status_code == 204
+        assert player.post(f"{enrollment}/invitations/{invitation_id}/redeem").status_code == 409
+        events = client.get("/admin/audit").json()
+        assert any(
+            e["action"] == "world.invitation_revoked" and e["target_id"] == invitation_id
+            for e in events
+        )
+        assert any(
+            e["action"] == "world.application_withdrawn" and e["target_id"] == request.json()["id"]
+            for e in events
+        )
+        assert all(token not in json.dumps(event) for event in events)

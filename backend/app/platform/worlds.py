@@ -459,4 +459,25 @@ def revoke_access(world_id: UUID, account_id: UUID, conn: DB, actor: AdminWrite)
                 AND p.account_id=:account AND t.revoked_at IS NULL"""),
         {"world": world_id, "account": account_id},
     )
+    invitations = conn.execute(
+        text("""UPDATE worlds.enrollment_invitations SET revoked_at=statement_timestamp()
+                WHERE world_id=:world AND account_id=:account
+                  AND redeemed_at IS NULL AND revoked_at IS NULL RETURNING id"""),
+        {"world": world_id, "account": account_id},
+    ).scalars()
+    for invitation_id in invitations:
+        audit(conn, "world.invitation_revoked", actor.account, world=world_id, target=invitation_id)
+    applications = conn.execute(
+        text("""UPDATE worlds.enrollment_applications SET status='rejected',decided_at=now()
+                WHERE world_id=:world AND account_id=:account AND status='pending' RETURNING id"""),
+        {"world": world_id, "account": account_id},
+    ).scalars()
+    for application_id in applications:
+        audit(
+            conn,
+            "world.application_withdrawn",
+            actor.account,
+            world=world_id,
+            target=application_id,
+        )
     audit(conn, "world.access_revoked", actor.account, world=world_id, target=account_id)

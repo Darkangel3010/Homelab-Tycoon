@@ -70,6 +70,7 @@
     "main_world": "Hauptwelt",
     "private_world": "Private Welt",
     "development_world": "Entwicklungswelt",
+    "initial_policy": "Anfängliche Aufnahmeregel",
     "create_world": "Welt erstellen",
     "select_world": "Welt auswählen",
     "world_id": "Welt-ID",

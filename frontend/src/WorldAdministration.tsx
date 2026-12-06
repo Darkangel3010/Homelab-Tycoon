@@ -10,6 +10,8 @@ type Invitation = {
   status: "pending" | "redeemed" | "revoked" | "expired";
 };
 type Application = { id: string; username: string; status: "pending" | "approved" | "rejected" };
+const policies: Policy[] = ["public", "invitation", "approval", "closed"];
+
 type Queue = { invitations: Invitation[]; applications: Application[] };
 
 export function WorldAdministration({
@@ -22,6 +24,9 @@ export function WorldAdministration({
   const { t, i18n } = useTranslation();
   const [worlds, setWorlds] = useState<World[]>([]);
   const [world, setWorld] = useState<World>();
+  const [initialPolicy, setInitialPolicy] = useState<Policy>("invitation");
+  const [visibility, setVisibility] = useState<World["access"]>("restricted");
+  const [kind, setKind] = useState("main");
   const [policy, setPolicy] = useState<Policy>("invitation");
   const [queue, setQueue] = useState<Queue>();
   const [error, setError] = useState<number>();
@@ -119,6 +124,7 @@ export function WorldAdministration({
                       name: String(values.get("name")),
                       access: String(values.get("access")),
                       kind: String(values.get("kind")),
+                      enrollment: initialPolicy,
                     });
                     setWorlds((items) => [...items, created]);
                     await load(created);
@@ -131,17 +137,56 @@ export function WorldAdministration({
                 </label>
                 <label>
                   {t("enrollment.visibility")}{" "}
-                  <select name="access">
+                  <select
+                    name="access"
+                    value={visibility}
+                    onChange={(event) => {
+                      const next = event.target.value as World["access"];
+                      setVisibility(next);
+                      if (next === "restricted" && initialPolicy === "public")
+                        setInitialPolicy("invitation");
+                    }}
+                  >
                     <option value="restricted">{t("enrollment.restricted")}</option>
-                    <option value="open">{t("enrollment.listed")}</option>
+                    <option value="open" disabled={kind !== "main"}>
+                      {t("enrollment.listed")}
+                    </option>
                   </select>
                 </label>
                 <label>
                   {t("enrollment.world_kind")}{" "}
-                  <select name="kind">
+                  <select
+                    name="kind"
+                    value={kind}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setKind(next);
+                      if (next !== "main") {
+                        setVisibility("restricted");
+                        if (initialPolicy === "public") setInitialPolicy("invitation");
+                      }
+                    }}
+                  >
                     <option value="main">{t("enrollment.main_world")}</option>
                     <option value="private">{t("enrollment.private_world")}</option>
                     <option value="development">{t("enrollment.development_world")}</option>
+                  </select>
+                </label>
+                <label>
+                  {t("enrollment.initial_policy")}{" "}
+                  <select
+                    value={initialPolicy}
+                    onChange={(event) => setInitialPolicy(event.target.value as Policy)}
+                  >
+                    {policies.map((value) => (
+                      <option
+                        key={value}
+                        value={value}
+                        disabled={value === "public" && visibility !== "open"}
+                      >
+                        {labels[value]}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <button type="submit">{t("enrollment.create_world")}</button>
@@ -209,7 +254,7 @@ export function WorldAdministration({
                       value={policy}
                       onChange={(event) => setPolicy(event.target.value as Policy)}
                     >
-                      {(["public", "invitation", "approval", "closed"] as const).map((value) => (
+                      {policies.map((value) => (
                         <option
                           key={value}
                           value={value}

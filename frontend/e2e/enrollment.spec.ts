@@ -55,18 +55,35 @@ test("players and administrators can complete world enrollment in the browser", 
   const invitePage = await browser.newPage({ baseURL });
   await login(adminPage, administrator);
   await adminPage.getByRole("button", { name: "Manage worlds" }).click();
-  const world = `Enrollment ${randomUUID().slice(0, 8)}`;
-  await adminPage.getByLabel("World name").fill(world);
-  await adminPage.getByLabel("World visibility").selectOption("open");
-  await adminPage.getByRole("button", { name: "Create world" }).click();
-  await expect(adminPage.getByRole("status")).toContainText("Changes saved.");
-  await adminPage
-    .getByRole("combobox", { name: "Enrollment policy", exact: true })
-    .selectOption("approval");
-  await adminPage.getByRole("button", { name: "Save enrollment policy" }).click();
-  await expect(adminPage.getByRole("status")).toContainText("Changes saved.");
-
   await login(playerPage, player);
+  await adminPage.getByLabel("World visibility").selectOption("open");
+  const suffix = randomUUID().slice(0, 8);
+  const world = `Approval ${suffix}`;
+  for (const [mode, name] of [
+    ["invitation", `Invitation ${suffix}`],
+    ["closed", `Closed ${suffix}`],
+    ["approval", world],
+  ]) {
+    await adminPage.getByLabel("World name").fill(name);
+    await adminPage.getByLabel("Initial enrollment policy").selectOption(mode);
+    const created = adminPage.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/admin/worlds") && response.request().method() === "POST",
+    );
+    await adminPage.getByRole("button", { name: "Create world" }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const initial = (await response.json()) as { id: string; enrollment: string };
+    expect(initial.enrollment).toBe(mode);
+    const firstView = await playerPage.request.get("/api/v1/worlds");
+    expect(await firstView.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: initial.id, enrollment: mode, can_enter: false }),
+      ]),
+    );
+    await expect(adminPage.getByRole("status")).toContainText("Changes saved.");
+  }
+  await playerPage.reload();
   const choice = playerPage.getByRole("listitem").filter({ hasText: world });
   await choice.getByRole("button", { name: "Apply for membership" }).click();
   await expect(choice).toContainText("Application pending");
