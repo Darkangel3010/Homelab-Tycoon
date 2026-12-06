@@ -1,15 +1,14 @@
 # Development progress
 
-Baseline v1.0 — RM-001 handoff.
+Baseline v1.0 — RM-002 handoff.
 
-- Current milestone: RM-001 review fixes implemented and local DEV-030 checks passed.
-- Owner acceptance: pending owner review.
-- Next action: independent re-review and successful hosted GitHub Actions run before owner approval. RM-002 awaits a separate assignment.
+- RM-001 was accepted by the maintainer. All four hosted CI jobs passed. [Pull request #1](https://github.com/Darkangel3010/Homelab-Tycoon/pull/1) merged on 2026-12-06 at `8350b38c47dd4a054279db83c3061d567596b82c`.
+- Open RM-001 technical debt (Low): the TypeScript locale extractor scans raw text and can mistake comments such as `// Example: t(key)` for application calls.
 
 | Milestone | Status | Commit / evidence |
 |---|---|---|
-| RM-001 | Verified locally after fixes, hosted CI and owner approval pending | Local branch `feature/rm-001-bootstrap`. See the re-review evidence below. |
-| RM-002 | Planned | — |
+| RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
+| RM-002 | In Progress | Core Platform. |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
@@ -79,4 +78,4 @@ Security references include [GitHub's Node 20 retirement](https://github.blog/ch
 
 Review fix commits are `19717756b0aca67e8cb68216702c0aa8bd171f08`, `a7775ade6efbc746c692fba98955a3e693699604`, and `7042673d8213b5b086f26b4dffae0824d144dcf0`.
 
-Hosted GitHub Actions validation remains pending until a remote run succeeds. The local findings report is ready for independent re-review. Owner approval is pending.
+The maintainer accepted RM-001 after independent re-review and successful hosted CI on PR #1.

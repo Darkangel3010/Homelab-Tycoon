@@ -332,7 +332,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-014 | Development worlds | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Digest-pinned bases, locked dependencies and zero findings in four-image Trivy scan. Bandit and Gitleaks passed. |
-| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | Implemented for RM-001, hosted validation pending | Node 24 actions verified against full upstream SHAs. Local CI-equivalent commands passed. |
+| DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Node 24 action pins verified. All four hosted CI jobs passed on PR #1. |
 | DEV-018 | Release channels | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-019 | Self-hosting | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Compose stack and recreation succeeded with loopback-only web ports. |
 | DEV-020 | Backup and disaster recovery | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
@@ -345,7 +345,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Evidence and commit references recorded in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | Local checks passed, hosted CI and owner approval pending | Independent review remediation and local results in [PROGRESS.md](PROGRESS.md). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 accepted | Independent review remediation and local results in [PROGRESS.md](PROGRESS.md). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Planned / scope per MVP | — |
@@ -376,7 +376,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-028 | User interface and localization | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-029 | Provisional performance targets | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
-| RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Verified locally after fixes, hosted CI and owner approval pending | Five review findings tracked individually with local validation in [PROGRESS.md](PROGRESS.md). |
+| RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
