@@ -1,155 +1,47 @@
-Homelab Tycoon
+# Homelab Tycoon
 
-Start in your basement. Build your infrastructure. Become the cloud.
+Homelab Tycoon is an AGPL-3.0, self-hostable infrastructure simulation. The first implementation milestone establishes a reproducible development baseline; gameplay begins with subsequent roadmap milestones.
 
-About
+## Development quick start
 
-What happens when the nostalgia of classic browser games like HackTheNet meets modern IT infrastructure and interactive 3D visualization?
+Prerequisites are Docker Engine with Compose, Python 3.12–3.13, Node.js 22.12 or newer within the 22.x series, and npm. The default `make bootstrap` uses Python 3.13. Set `PYTHON=python3.12` to select Python 3.12 and use a fresh `VENV` path when changing Python versions.
 
-Homelab Tycoon is an upcoming open-source, real-time, browser-based infrastructure simulation where you start with an old computer, a cheap router, and a dream.
+```bash
+cp .env.example .env
+make bootstrap
+make dev
+```
 
-Build your own homelab, configure networks, deploy services, automate infrastructure, and grow from a basement sysadmin into a global hosting provider.
+The frontend is available at `http://localhost:5173`; the API OpenAPI document is at `http://localhost:8000/api/v1/openapi.json`. `make dev` runs database migrations before starting the API. Stop the environment with `make down`.
 
-Real IT concepts meet tycoon gameplay — without breaking your actual infrastructure.
+The web ports bind to loopback. PostgreSQL and Valkey are reachable from the Compose network. `make down` preserves the PostgreSQL volume.
 
-Concept Previews
+## Verification
 
-Note: These AI-generated concept images showcase the planned visual direction of Homelab Tycoon. They do not represent actual gameplay.
+```bash
+make check-locales
+make lint
+make typecheck
+make test
+make security
+```
 
-Infrastructure Dashboard
+`make security` requires Gitleaks on PATH. With the Compose stack running, install Chromium for Playwright and run the live browser smoke test:
 
-Network Topology
+```bash
+cd frontend
+npx playwright install chromium
+npx playwright test
+```
 
-Incident and Ticket Management
+Set `FRONTEND_URL` for a non-default frontend port. CI also audits the locked frontend and Python dependencies. After pulling and building the four Compose images, run `bash scripts/scan-compose-images.sh` with Trivy 0.77.0 and jq installed. The scan reports every severity and fails on high or critical findings or scanner errors. Pass the same Compose project options used for the build if you used a non-default project name.
 
-Planned Features
+The environment uses development-only credentials from `.env.example`; set unique deployment secrets outside version control for any non-development installation. PostgreSQL contains authoritative state; Valkey is rebuildable cache and coordination infrastructure only.
 
-🖥️ Hardware & Infrastructure
+## Localization and content packs
 
-* Interactive 3D server rooms and racks
-* Hardware upgrades and component management
-* Power consumption and cooling
-* Hardware failures and maintenance
-* Multiple infrastructure locations
+`content-packs/locales/en` is the canonical English locale pack and `content-packs/locales/de` is the official German pack. To add a locale, copy the English directory to a new locale directory, update the manifest's ID, locale, name, author, version and canonical flag, then translate `common.json`. Run `make check-locales` and rebuild the frontend to include the pack. Use literal keys in frontend `t(...)` calls and backend API `message_key=` arguments so validation can compare them with English. Missing community translations fall back to English. The bootstrap includes build-time pack discovery. Post-build pack installation is scheduled for RM-017.
 
-🌐 Networking
+## Project governance
 
-* VLANs and subnetting
-* Routing and switching
-* Firewalls and access control
-* Wireless networks
-* DNS and DHCP
-* BGP and peering
-
-🐧 Systems & Services
-
-* Operating system management
-* Virtualization and containers
-* Web, mail and database services
-* Storage and backups
-* Infrastructure automation
-* Interactive virtual terminal
-
-💰 Economy & Progression
-
-* Customer contracts
-* Hosting and infrastructure services
-* Hardware marketplace
-* Operating costs and revenue
-* Reputation and customer satisfaction
-* Service-level agreements
-
-🚨 Operations & Monitoring
-
-* Real-time infrastructure monitoring
-* Incident management
-* Customer tickets
-* Simulated security vulnerabilities
-* Discord notifications
-* Scheduled maintenance
-
-🤝 Multiplayer
-
-* Persistent online world
-* Cooperative infrastructure
-* Player-owned hosting providers
-* Infrastructure trading
-* Network interconnections and peering
-
-From Basement to Cloud
-
-Stage	Infrastructure
-1	Basement Homelab
-2	Advanced Homelab
-3	Small Hosting Provider
-4	Colocation & Enterprise Infrastructure
-5	Global Cloud Provider
-
-Every upgrade introduces new opportunities, challenges and responsibilities.
-
-Real-Time Simulation
-
-Your infrastructure keeps running even when you are offline.
-
-Servers consume power, customers generate revenue, backups run, hardware fails, and incidents occur.
-
-The simulation runs independently of your browser, creating a persistent and evolving infrastructure environment.
-
-Your servers never sleep. Neither do your customers.
-
-Proposed Technology Stack
-
-Component	Technology
-3D Visualization	Three.js
-Backend	Python / FastAPI
-Database	PostgreSQL
-Real-time Communication	WebSockets
-Notifications	Discord Webhooks
-Deployment	Docker / Docker Compose
-
-The technology stack is preliminary and may evolve during development.
-
-Preliminary Roadmap
-
-* [x]	Initial game concept
-* [x]	GitHub repository
-* [x]	Visual concept previews
-* [ ]	Game design documentation
-* [ ]	Software architecture
-* [ ]	Core simulation engine
-* [ ]	Infrastructure and hardware management
-* [ ]	Interactive 3D visualization
-* [ ]	Network simulation
-* [ ]	Economy and progression
-* [ ]	Monitoring and ticket system
-* [ ]	Discord integration
-* [ ]	Multiplayer
-* [ ]	Public alpha
-
-Project Status
-
-🚧 Early concept and planning stage
-
-Homelab Tycoon is currently in active planning. A playable version is not yet available.
-
-Contributing
-
-Ideas, feedback and discussions are welcome.
-
-Whether you are a system administrator, network engineer, developer, homelab enthusiast or simply interested in infrastructure simulation, your perspective is valuable.
-
-License
-
-Homelab Tycoon is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
-
-See LICENSE for details.
-
-Inspiration
-
-Inspired by classic browser games, real-world homelabs, enterprise infrastructure and the everyday adventures of system administrators.
-
-⸻
-
-Built by IT enthusiasts, for IT enthusiasts.
-
-Because apparently, managing infrastructure at work wasn’t enough.
+The approved specifications in `docs/` and the repository `AGENTS.md` govern implementation. See `docs/PROGRESS.md` for the current handoff and `docs/ROADMAP.md` for delivery sequence.
