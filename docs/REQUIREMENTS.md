@@ -66,9 +66,9 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | GD-060 | Insurance [Proposed; Later] | [GAME_DESIGN.md](GAME_DESIGN.md) | Planned / scope per MVP | — |
 | GD-061 | Education Mode [Later] | [GAME_DESIGN.md](GAME_DESIGN.md) | Deferred | — |
 | SIM-001 | Hybrid simulation engine [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Atomic occurrence effects, independent recurring identities, durable retries and quarantine tested against PostgreSQL. [Evidence](PROGRESS.md#rm-003-remediation-acceptance). |
-| SIM-002 | Simulation intervals [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Exact elapsed credit through delayed ticks and bounded fair backlog drainage verified, including 100× speed and a 300-second tick with a batch of 32. [Evidence](PROGRESS.md#rm-003-remediation-acceptance). |
-| SIM-003 | Real, simulation and technology time [MVP/Core] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | REV-014 preserves exact era position and reached thresholds through prospective rate changes. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
-| SIM-004 | Persistence and recovery [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Durable continuity, overlapping replacements, rollback, retries and recovery verified. REV-014 adds persistent pace anchors. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
+| SIM-002 | Simulation intervals [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Exact elapsed credit, fair backlog drainage and health detection before first dispatch verified. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
+| SIM-003 | Real, simulation and technology time [MVP/Core] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | REV-014 preserves exact era position and reached thresholds. Deactivation settles earned time, and creation initializes release eligibility from the configured era. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
+| SIM-004 | Persistence and recovery [MVP] | [SIMULATION.md](SIMULATION.md) | Verified locally for RM-003 scope | Tested monotonic continuity through publisher transaction rollback, true restart, overlapping replacement and service outages. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
 | SIM-005 | Resource calculation [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-006 | Dynamic workload profiles [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-007 | Resource priorities and reservations [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
@@ -256,7 +256,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | API-038 | Virtual metadata service (future) | [API.md](API.md) | Planned / scope per MVP | — |
 | API-039 | Community | [API.md](API.md) | Planned / scope per MVP | — |
 | API-040 | Achievements and statistics | [API.md](API.md) | Planned / scope per MVP | — |
-| API-041 | World management | [API.md](API.md) | Partial for RM-003 scope | Versioned world clock and pace controls expose the current and reached release eras. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
+| API-041 | World management | [API.md](API.md) | Partial for RM-003 scope | World creation accepts an initial era. World controls and clock views preserve accrued progress and release eligibility. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
 | API-042 | Education API (future) | [API.md](API.md) | Planned / scope per MVP | — |
 | API-043 | Administration API | [API.md](API.md) | Partial for RM-003 scope | Scoped pace controls audit the actor, world and old and new rates. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
 | API-044 | Concurrency and conflicts | [API.md](API.md) | Planned / scope per MVP | — |
@@ -345,7 +345,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | RM-001 and RM-002 accepted. RM-002 hosted CI passed on PR #2. RM-003 hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | RM-001 and RM-002 accepted. RM-002 hosted CI passed on PR #2. RM-003 hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | Six findings remediated and REV-014 implemented. Hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | Four re-review findings remediated, including the REV-014 initial eligibility case. Hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003-re-review-remediation). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |
@@ -402,4 +402,4 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | Decision | Requirements | Evidence |
 |---|---|---|
 | [REV-013](SPECIFICATION.md#review-resolutions) | ARC-011–ARC-016, DM-002, API-003, API-049, MVP-003, UI-003, DEV-013, DEV-015, DEV-022, RM-002 | [World enrollment](CORE_PLATFORM.md#independent-world-enrollment) and [DEV-030 evidence](PROGRESS.md#rev-013-remediation-acceptance). |
-| [REV-014](SPECIFICATION.md#review-resolutions) | SIM-003, SIM-004, DM-001, API-041, API-043, MVP-026, RM-003 | [Technology pace](SIMULATION_ENGINE.md#technology-pace-and-eligibility-rev-014) and [DEV-030 evidence](PROGRESS.md#rev-014-technology-pace-acceptance). |
+| [REV-014](SPECIFICATION.md#review-resolutions) | SIM-003, SIM-004, DM-001, API-041, API-043, MVP-026, RM-003 | [Technology pace](SIMULATION_ENGINE.md#technology-pace-and-eligibility-rev-014) and [DEV-030 evidence](PROGRESS.md#rm-003-re-review-remediation). |

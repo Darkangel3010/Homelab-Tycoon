@@ -448,3 +448,57 @@ DM-001, API-041, API-043 and the technology clock foundation of MVP-026.
 The existing RM-003 debt items remain tracked above. Independent re-review,
 hosted CI and owner acceptance are pending. RM-004 is the next planned
 milestone.
+
+## RM-003 re-review remediation
+
+Re-review baseline `523123375bf4098303417291f6fe966f136d6144`.
+Implementation commit `465f79c2b2cee00bbcf3eb9d67695679b434cc74`.
+
+- A real PostgreSQL statement timeout forced the publisher transaction to
+  roll back. Publication resumed on the same backend PID and credited exactly
+  the difference between monotonic samples. A subsequent publisher restart
+  established a fresh baseline without replaying the gap.
+- The world update regression forced an audit failure to verify rollback of
+  both the status and the clock. A successful deactivation at 299 operational
+  seconds preserved 1,495 simulation seconds at 5× and 299 technology
+  seconds. Reactivation after 60 inactive seconds added no credit.
+- The progress probe detected a due task before its first dispatch while
+  another PostgreSQL session held the world lock. A 300-second tick cadence
+  did not delay the overdue result past the 15-second grace period.
+- A world created with a 1998 initial era started with release eligibility
+  through 1998. A later correction to 1997 retained 1998 eligibility. The
+  Chromium enrollment flow also created worlds using the new admin field and
+  checked their persisted current and reached eras.
+
+### DEV-030 rerun
+
+- A fresh Compose project built and started all six services. Alembic
+  confirmed `20261206_0007 (head)` and walked from head to bootstrap revision
+  `20261205_0001` and back in a separate database. The fixes use the existing
+  clock and backlog columns. Historical release floors are preserved for
+  existing worlds.
+- The full PostgreSQL and Valkey backend suite passed **44 tests**. The
+  local default test run passed **13 backend tests** and **3 Vitest tests**.
+- Locale validation, lint, type checks, frontend formatting and production
+  build, Hadolint and shell syntax checks passed. Bandit and Gitleaks passed.
+  Python and npm dependency audits returned zero known vulnerabilities.
+- Chromium passed **3 tests** after seeding its expected Acceptance world in
+  the browser stack's database. The first run used separate databases for
+  the backend suite and browser stack and lacked that fixture.
+- Trivy scanned all six Compose images and reported zero vulnerabilities.
+- Live probes verified offline world progression, overlapping publisher
+  replacement, and a frozen watermark while every publisher was stopped.
+  Valkey downtime left simulation advancing. PostgreSQL downtime failed
+  worker health and returned HTTP 503 readiness with HTTP 200 liveness.
+  Restart restored readiness and simulation progress. The handoff probe
+  verified both publisher registrations before replacement and ran with
+  Compose-internal connection settings.
+- Forced recreation preserved the paused test world's 4,879,307 simulation
+  milliseconds, 48,793 technology milliseconds, 38 ticks, 16 distinct
+  events and its exact one-third-year anchor at 48,793,079 technology
+  microseconds. Full branch whitespace validation passed.
+
+Cross-host handoff still skips the interval between independent monotonic
+clocks when continuity cannot be established. The previously documented
+technical debt remains. Independent re-review, hosted CI and owner acceptance
+are pending.
