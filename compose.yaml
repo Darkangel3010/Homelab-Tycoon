@@ -66,6 +66,28 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
 
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.simulation.worker"]
+    environment:
+      DATABASE_URL: >-
+        ${DATABASE_URL:-postgresql+psycopg://homelab:change-me-for-local-development@postgres:5432/homelab_tycoon}
+      SIM_POLL_SECONDS: ${SIM_POLL_SECONDS:-1}
+      SIM_WORLD_BATCH: ${SIM_WORLD_BATCH:-32}
+      SIM_TASK_BATCH: ${SIM_TASK_BATCH:-32}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.simulation.worker", "--health"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
   frontend:
     networks:
       proxy:

@@ -95,5 +95,20 @@
     "apply": "Apply for membership",
     "unlisted_world": "Unlisted world ID",
     "refresh": "Refresh enrollment"
+  },
+  "simulation": {
+    "heading": "World simulation",
+    "status": "Simulation status",
+    "real_time": "Server time",
+    "elapsed": "Elapsed simulation time",
+    "technology_year": "Technology year",
+    "speed": "Simulation speed",
+    "multiplier": "{{value}}×",
+    "running": "Running",
+    "paused": "Paused",
+    "delayed": "Worker delayed",
+    "inactive": "Inactive",
+    "unavailable": "Simulation status unavailable.",
+    "loading": "Loading simulation status…"
   }
 }

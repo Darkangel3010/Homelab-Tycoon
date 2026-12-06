@@ -95,5 +95,20 @@
     "apply": "Mitgliedschaft beantragen",
     "unlisted_world": "ID einer nicht gelisteten Welt",
     "refresh": "Aufnahme aktualisieren"
+  },
+  "simulation": {
+    "heading": "Weltsimulation",
+    "status": "Simulationsstatus",
+    "real_time": "Serverzeit",
+    "elapsed": "Vergangene Simulationszeit",
+    "technology_year": "Technologiejahr",
+    "speed": "Simulationsgeschwindigkeit",
+    "multiplier": "{{value}}×",
+    "running": "Aktiv",
+    "paused": "Pausiert",
+    "delayed": "Hintergrundverarbeitung verzögert",
+    "inactive": "Inaktiv",
+    "unavailable": "Simulationsstatus nicht verfügbar.",
+    "loading": "Simulationsstatus wird geladen…"
   }
 }

@@ -10,6 +10,7 @@ import {
   type WorldChoice,
 } from "./platformApi";
 
+import { SimulationClock } from "./SimulationClock";
 import { WorldAdministration } from "./WorldAdministration";
 
 type Mode = "login" | "register" | "verify" | "reset" | "complete";
@@ -184,6 +185,7 @@ export function Platform(): JSX.Element {
               })}
             </p>
           )}
+          {selected && <SimulationClock key={selected.id} worldId={selected.id} />}
           {worlds.length === 0 ? (
             <p>{t("platform.no_worlds")}</p>
           ) : (

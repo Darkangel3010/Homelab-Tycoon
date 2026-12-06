@@ -20,6 +20,7 @@ from app.platform.enrollment import router as enrollment
 from app.platform.identity import router as identity
 from app.platform.security import CSRF_HEADER, PlatformError
 from app.platform.worlds import router as worlds
+from app.simulation.routes import router as simulation
 
 
 @asynccontextmanager
@@ -58,6 +59,7 @@ errors[405]["headers"] = {
 app.include_router(identity, prefix="/api/v1", responses=errors)
 app.include_router(worlds, prefix="/api/v1", responses=errors)
 app.include_router(enrollment, prefix="/api/v1", responses=errors)
+app.include_router(simulation, prefix="/api/v1", responses=errors)
 
 
 @app.exception_handler(PlatformError)
