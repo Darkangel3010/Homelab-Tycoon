@@ -8,7 +8,7 @@ Baseline v1.0 — RM-002 handoff.
 | Milestone | Status | Commit / evidence |
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
-| RM-002 | Ready for independent review | Local DEV-030 evidence below. Hosted CI and owner acceptance pending. |
+| RM-002 | Ready for independent re-review | Remediation results below. World enrollment clarification, hosted CI and owner acceptance pending. |
 | RM-003 | Planned | — |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
@@ -139,3 +139,50 @@ the target installation. Starlette emits a deprecation warning for the existing 
 httpx dependency when its test client is imported. The RM-001 locale-extractor comment issue
 remains open at Low severity. Simulation belongs to RM-003 and organization workflows belong
 to RM-013. The next milestone after owner acceptance is RM-003.
+
+### Independent RM-002 review remediation
+
+Baseline reviewed: `25cbf17d22f5dcc2426e69ce2ae08e7111d5f84d`. Implementation commit:
+`88522563ff9d819c549fcb6fff585812f08f8708`.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| High — trusted proxy and login rate limits | Resolved locally | nginx overwrites forwarded addresses. The backend trusts only nginx's reserved proxy-network address. Real proxy tests verified two client addresses, spoofed headers, separate identity counters behind a shared NAT, and direct backend requests. Uvicorn middleware regressions verified exact trusted peers and untrusted network peers. |
+| Medium — invitation consumption | Resolved locally | A username conflict rolls back code consumption and leaves the invitation pending. The verified mailbox holder can retry with a different username. Concurrent redemption created one account and one redemption event, and both codes rejected replay after use. Chromium exercised the username retry. |
+| Medium — password recovery | Resolved locally | Eligible and unknown requests returned identical HTTP 202 acknowledgements. Only the approved account received mail and a stored challenge. |
+| Medium — API-004 | Resolved locally | Verified sanitized dependency failure envelopes, independent liveness, API 404 and 405 envelopes, and the 405 Allow header. |
+| Medium — per-world enrollment policy | Awaiting maintainer decision | ARC-015 specifies platform account registration modes. Existing world authorization uses open entry or explicit administrator grants. The proposed independent world policies and their migration, UI, API and security impact are documented in [Core Platform operations](CORE_PLATFORM.md#world-enrollment-clarification-pending). |
+| Low — credential declarations | Resolved locally | Contract tests verify cookie-only writes, cookie-or-bearer reads, required CSRF headers, and error response schemas. |
+| Low — invitation audit identity | Resolved locally | Creation, repeated requests and redemption share a stable opaque invitation UUID. The audit response excludes recipient addresses, codes and passwords. |
+
+#### DEV-030 remediation evidence
+
+- The isolated five-image stack built with `build --no-cache`. nginx's fixed address was
+  reserved outside the dynamic allocation range, and all services subsequently became healthy.
+- Alembic traversed `20261206_0003 → 20261205_0001 → 20261206_0002 → 20261206_0003`.
+  A pending invitation seeded on the old RM-002 schema received an opaque ID on upgrade
+  and survived a downgrade to `20261206_0002`. A final upgrade restored head.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-fixes … pytest -x` returned
+  **19 passed** against PostgreSQL, Valkey and nginx. The suite includes the prior
+  authorization, tenant/world isolation, session and token tests plus the remediation regressions.
+- `HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test` returned **2 passed**.
+  Chromium exercised mailbox verification, a duplicate-username retry with the same code,
+  login, world entry, English and German rendering, sign-out and the bootstrap smoke test.
+- `make check-locales lint typecheck test security` passed. Its isolated run returned
+  **12 Pytest passed**, with seven opt-in real-service cases verified separately, and
+  **3 Vitest passed**. Ruff formatting, Prettier, production build, `pip check`, Hadolint,
+  yamllint, Bash syntax and full branch whitespace checks passed.
+- Live HTTP checks during a PostgreSQL outage returned liveness 200 and readiness and
+  world-listing 503. During a separate Valkey outage, liveness returned 200 and readiness
+  and login returned 503. After recovery, the bootstrap API returned 200,
+  versioned routing errors returned 404/405 with the documented envelopes and
+  `Allow: POST`, and login without a CSRF header returned 403.
+- Compose recreation preserved head revision `20261206_0003`, 12 accounts, 4 players,
+  53 audit rows, and 3 invitations. The test stack was stopped and its volume retained.
+- npm and pip dependency audits found zero known vulnerabilities. Bandit and Gitleaks
+  passed. Trivy 0.77.0 scanned five final images using its database updated December 5,
+  2026 at 19:07 UTC and reported zero findings without CVE exclusions.
+
+Independent re-review, hosted CI, maintainer clarification on world enrollment, and
+owner approval remain pending. The previously documented locale-extractor comment issue
+remains non-blocking.
