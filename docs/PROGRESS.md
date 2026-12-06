@@ -151,7 +151,7 @@ Baseline reviewed: `25cbf17d22f5dcc2426e69ce2ae08e7111d5f84d`. Implementation co
 | Medium — invitation consumption | Resolved locally | A username conflict rolls back code consumption and leaves the invitation pending. The verified mailbox holder can retry with a different username. Concurrent redemption created one account and one redemption event, and both codes rejected replay after use. Chromium exercised the username retry. |
 | Medium — password recovery | Resolved locally | Eligible and unknown requests returned identical HTTP 202 acknowledgements. Only the approved account received mail and a stored challenge. |
 | Medium — API-004 | Resolved locally | Verified sanitized dependency failure envelopes, independent liveness, API 404 and 405 envelopes, and the 405 Allow header. |
-| Medium — per-world enrollment policy | Awaiting maintainer decision | ARC-015 specifies platform account registration modes. Existing world authorization uses open entry or explicit administrator grants. The proposed independent world policies and their migration, UI, API and security impact are documented in [Core Platform operations](CORE_PLATFORM.md#world-enrollment-clarification-pending). |
+| Medium — per-world enrollment policy | Awaiting maintainer decision | ARC-015 specifies platform account registration modes. Existing world authorization uses open entry or explicit administrator grants. See the subsequent approved [independent world enrollment design](CORE_PLATFORM.md#independent-world-enrollment). |
 | Low — credential declarations | Resolved locally | Contract tests verify cookie-only writes, cookie-or-bearer reads, required CSRF headers, and error response schemas. |
 | Low — invitation audit identity | Resolved locally | Creation, repeated requests and redemption share a stable opaque invitation UUID. The audit response excludes recipient addresses, codes and passwords. |
 
@@ -234,3 +234,54 @@ The maintainer approved independent enrollment after remediation commit
 Independent re-review, hosted CI for this branch and owner acceptance remain pending.
 The previously documented locale-extractor comment issue and Starlette test-client
 deprecation warning remain. ARC-051 transfers are future scope.
+
+
+### REV-013 remediation acceptance
+
+Reviewed baseline `eaf92c7057aeff08479d714a42066ba349775205`. Implementation
+`94397c1` is ready for independent re-review on `feature/rm-002-core-platform`.
+
+| Finding | Status | Local evidence |
+|---|---|---|
+| High — restricted-world access withdrawal | Resolved locally | One world-locked transaction removes the grant, revokes scoped tokens and unused invitations, and rejects pending applications. A redemption race ended with no access and no usable invitation. Audit targets are opaque UUIDs. |
+| Medium — authorized readmission | Resolved locally | Fresh invitation and application paths restored access to the original player UUID. Previously revoked tokens and old enrollment decisions remained unusable. |
+| Medium — closed-world rollback | Resolved locally | Real PostgreSQL rejected an unsafe downgrade with an unentered grantee, then preserved an existing member and mapped administrator to operator after the blocking grant was removed. Rollback history loss and backup procedure are documented. |
+| Medium — initial world policy | Resolved locally | Chromium observed invitation, approval and closed enrollment on the first API read for each newly listed world. The localized creation form includes all four modes. |
+| Low — API-004 Allow header | Resolved locally | Versioned 405s use the error envelope and include both GET and POST for the administration world collection. |
+
+Original review finding 4 (API-004) is addressed by the complete method header
+and live PostgreSQL and Valkey 503 checks. Original review finding 5 (enrollment)
+is addressed by REV-013 and the withdrawal, readmission, rollback and creation
+regressions above. Closure is pending independent re-review.
+
+- The `ht-rm002-final` Compose configuration passed validation and all five
+  images built. `alembic downgrade 20261205_0001` and `alembic upgrade head`
+  completed successfully. The targeted Pytest run returned **8 passed**.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm002-final … pytest -x`
+  returned **23 passed**, covering real PostgreSQL and Valkey, the new
+  regressions and the existing authentication, proxy and isolation tests.
+- `HT_PROXY_PROJECT=ht-rm002-final HT_ACCEPTANCE_MAIL=http://127.0.0.1:18025 npx playwright test`
+  returned **3 passed**, including enrollment, registration, recovery and
+  English and German runtime rendering.
+- `make check-locales lint typecheck test security` passed. Its default run
+  returned **12 Pytest and 3 Vitest passes**, with 11 opt-in Pytest cases
+  covered by the real-service run. Ruff and Prettier formatting, the frontend
+  production build, `pip check`, Hadolint and Bash syntax checks passed.
+  Optional default yamllint reported style issues in unchanged workflow and
+  Compose YAML. The Compose parser passed.
+- `npm audit --audit-level=low` and `pip-audit -r backend/requirements-dev.lock`
+  reported zero known vulnerabilities. Bandit and Gitleaks passed. The
+  `scan-compose-images.sh` run with Trivy 0.77.0 reported zero vulnerabilities
+  for backend, frontend, PostgreSQL, Valkey and Mailpit.
+- Separate live PostgreSQL and Valkey outages returned 200 on liveness and
+  503 on readiness. The proxied versioned status and the affected
+  administration or login endpoint returned sanitized 503 envelopes.
+  Restoring each service returned versioned status to 200. Live nginx
+  returned `405 METHOD_NOT_ALLOWED` with `Allow: GET, POST`.
+- Recreating all containers retained revision `20261206_0004`, 29 accounts,
+  13 players, 196 audit events, 14 invitations and 9 applications. The isolated
+  stack was stopped with its PostgreSQL volume retained.
+- Full branch whitespace validation passed. Independent re-review, hosted CI
+  and owner acceptance remain pending. The prior locale comment extraction
+  issue and Starlette TestClient deprecation warning remain. RM-003 is still
+  deferred until the maintainer accepts RM-002.

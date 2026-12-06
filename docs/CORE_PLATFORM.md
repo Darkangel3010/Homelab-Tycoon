@@ -112,12 +112,18 @@ approval world can receive applications from signed-in players given its world U
 the UUID allows a request and does not confer world access. Private and development worlds
 remain restricted. An explicit platform administrator grant continues to allow entry outside
 closed enrollment, preserving the legacy allowlist. Losing a grant to a restricted world
-withdraws its access under the existing authorization rules.
+withdraws access without deleting the player or its persistent state. Grant withdrawal
+atomically revokes world tokens and unused invitations and rejects pending applications.
+Each invalidation is audited by opaque ID. An application previously decided cannot be
+approved again. A fresh invitation or approved application restores the grant and reuses
+the existing player UUID. Previously revoked tokens stay revoked.
 
 World administrators manage policies and enrollment queues in assigned worlds only.
 Platform administrators can create worlds and allocate or revoke world roles. The existing
 operator role has no enrollment authority. The administration UI supports creation, role
-assignment, policy changes, invitations, and application decisions. The player UI supports
+assignment, policy changes, invitations, and application decisions. The creation form
+submits the initial policy with the new world. Public enrollment is available for listed
+main worlds. The player UI supports
 application, invitation redemption and world entry. Pending requests remain dormant when
 their policy is changed. Approval and invitation redemption may resume if the compatible
 policy returns and the invitation has not expired or been revoked.
@@ -151,16 +157,35 @@ It creates no invitations or applications. Existing operator grants keep their o
 A downgrade removes enrollment policy and history tables. Because the old schema cannot
 represent closed enrollment, downgrade conservatively restricts all non-public worlds and
 grants existing players access in worlds that were open. World administrator grants become
-operator grants on downgrade. Back up the database before rolling back a persistent
-installation. Eligibility and player IDs remain stored separately for any future ARC-051
+operator grants on downgrade.
+
+The downgrade aborts before changing schema or data if a closed world still has an access
+grant for an account without a player in that world. The old schema would let that
+account create a new player. While still on the current revision, identify the affected
+grants using the query below, review them with an administrator, and revoke them using
+the platform access endpoint. Then stop API writers, take a verified PostgreSQL
+backup and run the rollback. Existing authorized members retain their player UUID
+and access.
+
+```sql
+SELECT g.world_id, g.account_id
+FROM worlds.access_grants g
+JOIN worlds.worlds w ON w.id = g.world_id
+LEFT JOIN worlds.players p ON p.world_id = g.world_id AND p.account_id = g.account_id
+WHERE w.enrollment = 'closed' AND p.id IS NULL;
+```
+
+Eligibility and player IDs remain stored separately for any future ARC-051
 design.
 
 ## Local acceptance evidence
 
-The REV-013 acceptance run passed 21 real-service Pytest tests, three Chromium tests and
-three Vitest tests. Legacy migration fixtures retained their account, world and player IDs
+The REV-013 remediation passed 23 real-service Pytest tests, three Chromium tests
+and three Vitest tests. The browser test checks the first committed policy for listed
+approval, invitation and closed worlds. The API returns all supported methods in the
+versioned 405 Allow header. Legacy migration fixtures retained their account, world and player IDs
 and grants. PostgreSQL and Valkey outage tests verified sanitized HTTP 503 responses, and
-recreation preserved enrollment and audit data. See [DEV-030 evidence](PROGRESS.md#rev-013-world-enrollment-acceptance).
+recreation preserved enrollment and audit data. See [DEV-030 evidence](PROGRESS.md#rev-013-remediation-acceptance).
 
 ## Acceptance environment
 
