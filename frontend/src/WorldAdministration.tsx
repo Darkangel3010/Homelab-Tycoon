@@ -125,6 +125,7 @@ export function WorldAdministration({
                       access: String(values.get("access")),
                       kind: String(values.get("kind")),
                       enrollment: initialPolicy,
+                      start_year: Number(values.get("start_year")),
                     });
                     setWorlds((items) => [...items, created]);
                     await load(created);
@@ -134,6 +135,17 @@ export function WorldAdministration({
               >
                 <label>
                   {t("enrollment.world_name")} <input name="name" required maxLength={80} />
+                </label>
+                <label>
+                  {t("enrollment.start_year")}{" "}
+                  <input
+                    name="start_year"
+                    type="number"
+                    defaultValue={2000}
+                    min={1900}
+                    max={2200}
+                    required
+                  />
                 </label>
                 <label>
                   {t("enrollment.visibility")}{" "}

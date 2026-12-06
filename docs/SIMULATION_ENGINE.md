@@ -15,8 +15,9 @@
   multiplies that credit by the world's integer speed. Technology time uses
   unscaled credit. Both retain sub-millisecond remainders in PostgreSQL.
   Skipped tick samples and deferred world work preserve their accrued credit.
-- World creation and reactivation start at the latest committed operational
-  sample. An administrator's pause, resume, speed or cadence change serializes
+- World creation starts at the latest committed operational sample. A world
+  deactivation settles the earned interval atomically with the world change.
+  Reactivation establishes a fresh baseline and excludes inactive time. An administrator's pause, resume, speed or cadence change serializes
   with processing on the world row. A change settles the active interval at
   the old speed before applying the new configuration. A resume starts at the
   current baseline. A no-op keeps the version and baseline. Controls on the
@@ -28,6 +29,8 @@
   publisher session, restarting PostgreSQL, changing the publishing host, or
   losing monotonic samples for 15 seconds starts a fresh observation segment.
   World state still receives credit already committed before the gap.
+  Recoverable database transaction errors roll back the sample on the same
+  registered session. Prompt retries preserve the monotonic interval.
   Short interruptions that leave the publisher session alive and go
   unobserved between samples are indistinguishable from normal operation.
   A standby on a different host can process committed work and publish after
@@ -84,7 +87,9 @@ panel renders committed clock snapshots in English and German.
   occurrences. Active worlds fail progress health when continuity expires,
   a tick or runnable backlog is overdue by more than the greater of 15 seconds
   and the loop heartbeat limit, or an active world has a quarantined
-  occurrence. A healthy empty deployment or a deployment with only paused or
+  occurrence. Timing starts when an enqueued task is already due or when
+  settlement first makes a task runnable, including before its first dispatch.
+  A healthy empty deployment or a deployment with only paused or
   inactive worlds has no progress obligation. The Compose worker probe uses
   this combined health check.
 - Inspect `docker compose ps worker`, structured publisher, processing and
@@ -107,6 +112,11 @@ below revision 0005 removes simulation records and preserves RM-002 worlds and
 identities. See [core platform operations](CORE_PLATFORM.md) for earlier schemas.
 
 ## Technology pace and eligibility (REV-014)
+
+World creation sets the initial technology year in the creation transaction.
+The default initial year is 2000, and a world created for 1998 begins with
+release eligibility through 1998. Administrative corrections after creation
+preserve the reached release year.
 
 The default pace is one technology year per 14 days of operational time.
 A pace change settles active time using the old rate while holding the world

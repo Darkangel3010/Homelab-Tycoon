@@ -13,7 +13,7 @@ from app.platform.enrollment import manage_world
 from app.platform.security import DB, Browser, BrowserWrite, PlatformError, audit, row, unavailable
 from app.platform.worlds import player_context
 from app.simulation.continuity import boot_id, committed, observe
-from app.simulation.engine import settle_clock
+from app.simulation.engine import mark_runnable_backlog, settle_clock
 from app.simulation.technology import elapsed_us, position
 
 router = APIRouter(tags=["simulation"])
@@ -175,6 +175,8 @@ def update_clock(world_id: UUID, changes: Control, conn: DB, actor: BrowserWrite
                 next=operational + settings.get("tick_seconds", clock.tick_seconds) * 1_000_000,
             ),
         )
+    if settings.get("paused") is False:
+        mark_runnable_backlog(conn, world_id, operational)
     if pace_changed:
         accrued = position(clock, technology_us)
         conn.execute(

@@ -62,6 +62,7 @@
     "manage": "Manage worlds",
     "operation_conflict": "The world changed or this action is unavailable. Reopen world administration and try again.",
     "saved": "Changes saved.",
+    "start_year": "Starting technology year",
     "world_name": "World name",
     "visibility": "World visibility",
     "restricted": "Restricted",

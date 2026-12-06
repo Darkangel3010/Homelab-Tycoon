@@ -437,3 +437,99 @@ def test_transient_handler_failure_retries_after_commit(monkeypatch: pytest.Monk
     finally:
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM worlds.worlds WHERE id=:id"), dict(id=identity))
+
+
+@INTEGRATION
+def test_deactivation_settles_and_reactivation_excludes_inactive_time(monkeypatch):
+    from app.platform import worlds
+
+    baseline = 10**15
+    seconds = 299
+    monkeypatch.setattr(
+        worlds, "observe", lambda *_args, **_kw: Reading(BASE, baseline + seconds * 1_000_000, True)
+    )
+    with TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin:
+        create_login(admin, "administrator")
+        created = admin.post("/admin/worlds", json={"name": "Lifecycle"}).json()
+        world_id = created["id"]
+        path = f"/admin/worlds/{world_id}"
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE simulation.clocks SET operational_us=:base,
+                       next_tick_us=:base+300000000,
+                       speed=5,tick_seconds=300,elapsed_ms=0,technology_ms=0,
+                       elapsed_remainder_us=0,technology_remainder_us=0 WHERE world_id=:world"""),
+                dict(base=baseline, world=world_id),
+            )
+
+        def fail_update(*args, **kwargs):
+            raise RuntimeError("synthetic rollback")
+
+        payload = dict(
+            name=created["name"],
+            access=created["access"],
+            kind=created["kind"],
+            active=False,
+            version=created["version"],
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(worlds, "audit", fail_update)
+            with pytest.raises(RuntimeError, match="synthetic rollback"):
+                admin.put(path, json=payload)
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("""SELECT w.active,c.elapsed_ms,c.technology_ms FROM simulation.clocks c
+                       JOIN worlds.worlds w ON w.id=c.world_id WHERE w.id=:id"""),
+                dict(id=world_id),
+            ).one() == (True, 0, 0)
+
+        deactivated = admin.put(path, json=payload)
+        assert deactivated.status_code == 200
+        seconds = 359
+        reactivated = admin.put(
+            path, json=dict(payload, active=True, version=deactivated.json()["version"])
+        )
+        assert reactivated.status_code == 200
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("""SELECT elapsed_ms,technology_ms,operational_us
+                        FROM simulation.clocks WHERE world_id=:id"""),
+                dict(id=world_id),
+            ).one() == (1_495_000, 299_000, baseline + 359_000_000)
+
+
+@INTEGRATION
+def test_progress_detects_undispatched_work_while_world_locked() -> None:
+    with engine.begin() as conn:
+        baseline = conn.scalar(text("SELECT operational_us FROM simulation.continuity"))
+        identity = world(conn, start=baseline + 10**12, tick=300)
+        enqueue_sample(conn, identity, "first-task", 0)
+    try:
+        with engine.begin() as locker:
+            locker.execute(
+                text("SELECT id FROM worlds.worlds WHERE id=:id FOR NO KEY UPDATE"),
+                dict(id=identity),
+            )
+            with engine.connect() as monitor:
+                monitor.execute(
+                    text("UPDATE simulation.clocks SET paused=true WHERE world_id<>:id"),
+                    dict(id=identity),
+                )
+                first = monitor.scalar(
+                    text("SELECT backlog_since_us FROM simulation.clocks WHERE world_id=:id"),
+                    dict(id=identity),
+                )
+                assert progress_healthy(monitor, Reading(BASE, first, True), 15_000_000)
+                assert not progress_healthy(
+                    monitor, Reading(BASE, first + 16_000_000, True), 15_000_000
+                )
+                assert (
+                    monitor.scalar(
+                        text("SELECT count(*) FROM simulation.events WHERE world_id=:id"),
+                        dict(id=identity),
+                    )
+                    == 0
+                )
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM worlds.worlds WHERE id=:id"), dict(id=identity))

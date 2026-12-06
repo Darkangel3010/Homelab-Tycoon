@@ -62,6 +62,7 @@
     "manage": "Welten verwalten",
     "operation_conflict": "Die Welt wurde geändert oder die Aktion ist nicht verfügbar. Öffne die Weltverwaltung erneut und versuche es noch einmal.",
     "saved": "Änderungen gespeichert.",
+    "start_year": "Technologisches Startjahr",
     "world_name": "Weltname",
     "visibility": "Sichtbarkeit der Welt",
     "restricted": "Eingeschränkt",

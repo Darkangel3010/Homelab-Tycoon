@@ -219,3 +219,90 @@ def test_pace_change_serializes_with_worker(
     with engine.connect() as conn:
         changed = clock(conn, identity)
         assert position(changed, elapsed_us(changed)) == Fraction(15_000_001, FORTNIGHT * 1_000_000)
+
+
+@INTEGRATION
+def test_world_creation_sets_initial_era_without_reaching_default() -> None:
+    with TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin:
+        create_login(admin, "administrator")
+        invalid = admin.post("/admin/worlds", json={"name": "Invalid era", "start_year": 1899})
+        assert invalid.status_code == 422
+        created = admin.post("/admin/worlds", json={"name": "Earlier era", "start_year": 1998})
+        assert created.status_code == 201
+        path = f"/admin/worlds/{created.json()['id']}/simulation"
+        first = admin.get(path).json()
+        assert (first["technology_year"], first["technology_release_year"], first["version"]) == (
+            1998,
+            1998,
+            1,
+        )
+        later = edit(admin, path, first["version"], start_year=1997)
+        assert (later["technology_year"], later["technology_release_year"]) == (1997, 1998)
+
+
+@INTEGRATION
+def test_publisher_retains_session_after_statement_timeout(migration_database, monkeypatch) -> None:
+    from app.simulation import worker
+
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    with migration_database.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            for script in reversed(list(scripts.walk_revisions("base", "head"))):
+                script.module.upgrade()
+
+    sampled = Event()
+    timed_out = Event()
+    recovered = Event()
+    observe = worker.observe
+    publication = []
+
+    def sample(conn, *args, **kwargs):
+        conn.exec_driver_sql("SET LOCAL statement_timeout = '80ms'")
+        try:
+            result = observe(conn, *args, **kwargs)
+        except DBAPIError:
+            timed_out.set()
+            raise
+        state = conn.execute(
+            text("SELECT pg_backend_pid(),monotonic_us,operational_us FROM simulation.continuity")
+        ).one()
+        publication.append(state)
+        sampled.set()
+        if timed_out.is_set():
+            recovered.set()
+        return result
+
+    monkeypatch.setattr(worker, "engine", migration_database)
+    monkeypatch.setattr(worker, "SAMPLE_SECONDS", 0.02)
+    monkeypatch.setattr(worker, "observe", sample)
+    stop = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        publisher = pool.submit(worker.publish_until_stop, stop, "review-clock")
+        try:
+            assert sampled.wait(3)
+            with migration_database.begin() as lock:
+                before = lock.execute(
+                    text("SELECT monotonic_us,operational_us FROM simulation.continuity FOR UPDATE")
+                ).one()
+                assert timed_out.wait(3)
+            assert recovered.wait(3)
+        finally:
+            stop.set()
+            publisher.result(timeout=3)
+    pid, mono, credit = publication[-1]
+    assert pid == publication[0][0]
+    assert credit - before.operational_us == mono - before.monotonic_us
+
+    # A true disconnect starts a new segment and leaves previously committed credit intact.
+    restart_stop = Event()
+    sampled.clear()
+    next_sample = len(publication)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        restarted = pool.submit(worker.publish_until_stop, restart_stop, "review-clock")
+        try:
+            assert sampled.wait(3)
+        finally:
+            restart_stop.set()
+            restarted.result(timeout=3)
+    assert publication[next_sample][0] != pid
+    assert publication[next_sample].operational_us == credit

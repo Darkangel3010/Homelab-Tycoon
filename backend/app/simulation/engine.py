@@ -26,7 +26,14 @@ def enqueue_sample(
     """Schedule an initial occurrence with an application-supplied series identity."""
     if key.startswith(OCCURRENCE_PREFIX):
         raise ValueError("Reserved simulation occurrence key")
+    conn.execute(
+        text("SELECT id FROM worlds.worlds WHERE id=:world FOR NO KEY UPDATE"), dict(world=world)
+    )
     _enqueue(conn, world, key, due_ms, repeat_ms, key if repeat_ms is not None else None)
+    operational = conn.execute(
+        text("SELECT operational_us FROM simulation.continuity")
+    ).scalar_one()
+    mark_runnable_backlog(conn, world, operational)
 
 
 def _enqueue(
@@ -47,6 +54,20 @@ def _enqueue(
     )
     if existing is None:
         raise ValueError("Simulation task key already has a different deadline or recurrence")
+
+
+def mark_runnable_backlog(conn: Connection, world: UUID, operational: int) -> None:
+    conn.execute(
+        text("""UPDATE simulation.clocks c
+                SET backlog_since_us=greatest(:operational,c.operational_us)
+                WHERE c.world_id=:world AND c.backlog_since_us IS NULL AND EXISTS (
+                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
+                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    AND t.due_ms<=c.elapsed_ms
+                    AND t.retry_at_us<=greatest(:operational,c.operational_us)
+                )"""),
+        dict(world=world, operational=operational),
+    )
 
 
 def settle_clock(conn: Connection, clock: RowMapping, reading: Reading, *, tick: bool) -> int:
@@ -78,6 +99,7 @@ def settle_clock(conn: Connection, clock: RowMapping, reading: Reading, *, tick:
             world=clock.world_id,
         ),
     )
+    mark_runnable_backlog(conn, clock.world_id, operational)
     return int(credit)
 
 

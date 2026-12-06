@@ -32,6 +32,7 @@ def observe(
     publish: bool,
     monotonic_us: int | None = None,
     reset: bool = False,
+    retry_since_us: int | None = None,
 ) -> Reading:
     # Take the sample after acquiring the lock. A waiting publisher must not move
     # either watermark backward with a timestamp obtained before the prior commit.
@@ -51,9 +52,10 @@ def observe(
                 {"boot": state.boot_id},
             )
         )
-    live = (
-        same_database and registered and (not same_boot or 0 <= mono - state.worker_us < LEASE_US)
-    )
+    recent = 0 <= mono - state.worker_us < LEASE_US
+    # The same registered session can bridge a chain of prompt transaction retries.
+    retry_live = retry_since_us is not None and 0 <= mono - retry_since_us < LEASE_US
+    live = same_database and registered and (not same_boot or recent or retry_live)
     operational = state.operational_us
     if same_boot and live and not reset:
         operational += max(0, mono - state.monotonic_us)
