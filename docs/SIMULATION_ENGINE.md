@@ -5,43 +5,67 @@
 - **Real time** is PostgreSQL wall time, returned as a UTC instant. It continues
   during maintenance. World eligibility and elapsed calculations use the
   operational clock below, even when wall time steps forward or backward.
-- **Operational time** is a PostgreSQL watermark in microseconds. A separate
-  publisher samples Linux monotonic time every second. Its transaction
-  serializes on the continuity row and commits the watermark, clock-source
-  boot ID, monotonic sample and PostgreSQL restart identity together. Processing
-  can lag or skip locked worlds while publication continues.
+- **Operational time** is the number of evidenced microseconds applied to
+  the PostgreSQL clock. Each publisher records host-monotonic intervals in
+  its own PostgreSQL row. A separate transaction applies their union under
+  the single continuity-row lock. A world lock or a blocked clock update
+  cannot roll back a publisher's committed observations.
 - **Simulation and technology time** are world-local. A tick settles all
   operational credit since the prior world observation. Simulation time
   multiplies that credit by the world's integer speed. Technology time uses
   unscaled credit. Both retain sub-millisecond remainders in PostgreSQL.
   Skipped tick samples and deferred world work preserve their accrued credit.
-- World creation starts at the latest committed operational sample. A world
-  deactivation settles the earned interval atomically with the world change.
-  Reactivation establishes a fresh baseline and excludes inactive time. An administrator's pause, resume, speed or cadence change serializes
-  with processing on the world row. A change settles the active interval at
-  the old speed before applying the new configuration. A resume starts at the
-  current baseline. A no-op keeps the version and baseline. Controls on the
-  publishing host can settle to the current monotonic instant while a publisher
-  is live. A control on another host uses the latest committed sample.
-- On the supported Compose deployment, publishers share a Linux boot and
-  monotonic namespace. PostgreSQL session advisory registrations provide
-  overlapping workers with continuous timing evidence. Losing the last
-  publisher session, restarting PostgreSQL, changing the publishing host, or
-  losing monotonic samples for 15 seconds starts a fresh observation segment.
-  World state still receives credit already committed before the gap.
-  Recoverable database transaction errors roll back the sample on the same
-  registered session. Prompt retries preserve the monotonic interval.
-  Short interruptions that leave the publisher session alive and go
-  unobserved between samples are indistinguishable from normal operation.
-  A standby on a different host can process committed work and publish after
-  the previous host's publisher registrations disappear. Host handoff skips
-  the unobserved gap between monotonic domains. Use overlapping replacements
-  on the same host for lossless handoff. If a publishing host stalls while its
-  session stays open, fail health and stop that publisher before host failover.
+- Creation, deactivation, reactivation, pause and rate changes establish a
+  clock boundary inside the world transaction. The old settings receive
+  earned time through that boundary. Inactive and paused worlds resume at
+  the boundary. A no-op keeps the version and baseline.
 - Logical deadlines stay in the monotonic domain through wall time changes.
   The API derives the displayed next tick instant from the current real time
   and remaining logical duration on every read. Recovery credits recorded
   operational time only. Future SLA accounting remains a separate decision.
+
+### Publication and recovery
+
+On the supported Linux deployment, publishers with the same boot ID share a
+monotonic clock. Registration acquires the projection row lock and assigns a
+distinct PostgreSQL session advisory lock to each publisher. After registration
+the publisher commits observations independently of that lock on the projection.
+Consecutive observations less than 15 seconds apart cover a half-open interval.
+A longer gap in observations starts a new interval. Short, prompt retries on a
+surviving connection retain observations across statement rollback. PostgreSQL
+multirange union makes resubmission and overlapping samples idempotent.
+
+The projection contains the operational total and a monotonic cursor. Transaction
+isolation is PostgreSQL READ COMMITTED. While holding the projection lock, the
+reader checks session registrations, then reads the journals in a new statement.
+A closed session's last committed observation is therefore visible. The reader
+sums only coverage beyond the cursor. It can skip an uncovered interval after
+every live publisher has reported through it. It can immediately advance
+further through contiguous proven coverage. A joining publisher cannot seal a
+hole which an incumbent could still fill. Fold rollback leaves all evidence
+available to the next reader. Publishers trim applied ranges and the reader
+removes fully applied journals of disconnected sessions.
+
+A same-host replacement with an overlapping fresh witness can extend that
+witness to its registration instant. After the last publisher disconnects, the
+next registration applies all remaining committed intervals and starts a fresh
+baseline. PostgreSQL restart releases all advisory registrations. A publisher
+on another boot can take over only after the prior registrations disappear.
+The gap between incomparable clocks receives zero credit. A process killed
+before its sample commits can recover only coverage another session witnessed.
+If a stalled session holds open an unresolved gap, inspect worker health and
+replace the stalled publisher so its final evidence can be drained.
+
+A local administrator's request uses a fresh live witness for its monotonic
+boundary. A request on another host waits up to four seconds for a new
+source-host observation during the request. The database statement timeout
+also bounds individual lock waits. If every publisher has disconnected, the
+fully drained clock is a valid frozen boundary. If the boundary cannot be
+reconciled, the API returns HTTP 503 with `SERVICE_UNAVAILABLE`. The world,
+clock settings, version and audit records roll back together. The client can
+retry the same version. Tick dispatch reads the committed projection and takes
+only a world lock. Controls of existing worlds take the world lock before the
+projection lock. Recording an observation requires neither lock.
 
 ## Processing, fairness and failures
 
@@ -67,6 +91,10 @@ operational second, then two seconds on a second failure. A third failure
 quarantines the occurrence. Its series stops scheduling successors at that
 occurrence. Unrelated eligible work continues. PostgreSQL connectivity and
 transaction failures restart processing without assigning a handler failure.
+A statement cancellation or lock timeout in the task savepoint rolls back that
+occurrence and yields the world after updating dispatch order. Its retry budget
+is intact. Other worlds can use the next claim. Prior successful occurrences in
+the batch and clock settlement still commit atomically with the claim.
 If the outer transaction is interrupted, effects and failure accounting roll
 back with it. An already committed occurrence cannot execute again.
 
@@ -144,3 +172,22 @@ verify a PostgreSQL backup before migrating. A downgrade to revision 0006
 rejects states whose era position, release history or pace audit detail would
 be lost. Restore a verified pre-upgrade backup if rollback is required after
 such changes.
+
+
+### Publisher evidence migration
+
+Revision `20261207_0008` adds an empty publisher journal. Stop all previous
+writers and verify a database backup before upgrading. Existing world IDs,
+clocks, release floors, rational anchors, events and the operational total
+are preserved. The first new publisher starts a fresh observation segment.
+
+To downgrade, stop all API and worker writers. Apply the remaining journals
+with the 0008 code in a one-off backend container connected to the database.
+
+```sh
+docker compose run --rm --no-deps backend python -m app.simulation.worker --drain
+```
+
+The 0008 downgrade requires an empty journal. The drain command reports failure if any publisher remains registered.
+Use `alembic downgrade 20261206_0007` after draining. Earlier revision guards,
+including the REV-014 protection for pace history, still apply.

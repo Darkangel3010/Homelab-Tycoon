@@ -12,15 +12,14 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.core.config import get_settings
-from app.db.session import engine
+from app.db.session import engine, retryable_transaction
 from app.simulation.continuity import (
-    LEASE_US,
-    PUBLISHER_LOCK,
     SAMPLE_SECONDS,
     Reading,
     boot_id,
     committed,
-    observe,
+    publish,
+    register,
 )
 from app.simulation.engine import advance_one
 
@@ -29,54 +28,28 @@ logger = logging.getLogger(__name__)
 
 
 def publish_until_stop(stopped: Event, boot: str) -> None:
-    lock = {"boot": boot}
     while not stopped.is_set():
         try:
             with engine.connect() as conn:
-                # The advisory registration belongs to this physical session.
+                # The advisory registration ends with this physical session.
                 conn.detach()
                 with conn.begin():
-                    first = bool(
-                        conn.scalar(
-                            text("SELECT pg_try_advisory_lock(" + PUBLISHER_LOCK + ")"), lock
-                        )
-                    )
-                    conn.execute(
-                        text("SELECT pg_advisory_lock_shared(" + PUBLISHER_LOCK + ")"), lock
-                    )
-                    observe(conn, boot, publish=True, reset=first)
-                    if first:
-                        conn.execute(
-                            text("SELECT pg_advisory_unlock(" + PUBLISHER_LOCK + ")"), lock
-                        )
-                previous_us = monotonic_ns() // 1000
-                retry_since_us = None
-                retry_allowed = True
+                    publisher = register(conn, boot)
+                if publisher is None:
+                    stopped.wait(SAMPLE_SECONDS)
+                    continue
                 while not stopped.wait(SAMPLE_SECONDS):
-                    attempt_us = monotonic_ns() // 1000
                     try:
+                        publisher.record(conn)
                         with conn.begin():
-                            observe(conn, boot, publish=True, retry_since_us=retry_since_us)
+                            publish(conn)
                     except DBAPIError as error:
-                        if error.connection_invalidated or getattr(
-                            error.orig, "sqlstate", None
-                        ) not in {
-                            "57014",
-                            "55P03",
-                            "40001",
-                            "40P01",
-                        }:
+                        if error.connection_invalidated or not retryable_transaction(error):
                             raise
-                        retry_allowed = retry_allowed and attempt_us - previous_us < LEASE_US
-                        retry_since_us = attempt_us if retry_allowed else None
                         logger.warning(
                             "simulation.publisher_retry sqlstate=%s",
                             getattr(error.orig, "sqlstate", None),
                         )
-                    else:
-                        retry_since_us = None
-                        retry_allowed = True
-                    previous_us = attempt_us
         except SQLAlchemyError as error:
             logger.warning("simulation.publisher_unavailable error_type=%s", type(error).__name__)
             stopped.wait(SAMPLE_SECONDS)
@@ -172,6 +145,13 @@ def healthy() -> bool:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if sys.argv[1:] == ["--drain"]:
+        with engine.begin() as conn:
+            publish(conn)
+            remaining = conn.scalar(text("SELECT count(*) FROM simulation.publishers"))
+        if remaining:
+            logger.error("simulation.publishers_still_registered")
+        sys.exit(1 if remaining else 0)
     if sys.argv[1:] == ["--health"]:
         sys.exit(0 if healthy() else 1)
     if sys.argv[1:] == ["--live"]:

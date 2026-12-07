@@ -56,6 +56,12 @@ configuration changes. Product lifecycle rules still apply.
 
 ### SIM-004 — Persistence and recovery [MVP]
 
+For RM-003, committed publisher observations establish operational time.
+Overlapping observations count once. A lifecycle or rate transition requires
+a reconciled boundary. Ambiguous credit remains pending and the client can
+retry a rejected change. PostgreSQL lock contention preserves the occurrence's
+handler retry budget. See [clock recovery](SIMULATION_ENGINE.md#publication-and-recovery).
+
 Persist world state, task deadlines and financial transactions across restarts. Completed transactions must not be repeated during recovery. Planned maintenance may pause a world. Real game-server downtime must not count as simulated SLA violations. Define consistent pause/resume and recovery semantics; the exact catch-up policy remains open. Recovery must not create duplicate deliveries, charges or rewards.
 
 ## 3. Resources and facilities

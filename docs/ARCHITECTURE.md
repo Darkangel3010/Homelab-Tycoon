@@ -159,6 +159,8 @@ Support a future content-package interface for fictional manufacturers, hardware
 
 ### ARC-010 — Worker responsibilities
 
+RM-003 records per-session monotonic evidence in PostgreSQL before reconciling the shared operational clock. Workers serialize world effects independently. See [publication and recovery](SIMULATION_ENGINE.md#publication-and-recovery) for transaction boundaries, lock order and handoff.
+
 | Logical worker | Responsibilities |
 |---|---|
 | Simulation | Hardware, resources and services |

@@ -12,7 +12,7 @@ from sqlalchemy import Connection, text
 from app.platform.enrollment import manage_world
 from app.platform.security import DB, Browser, BrowserWrite, PlatformError, audit, row, unavailable
 from app.platform.worlds import player_context
-from app.simulation.continuity import boot_id, committed, observe
+from app.simulation.continuity import boot_id, committed, control_boundary
 from app.simulation.engine import mark_runnable_backlog, settle_clock
 from app.simulation.technology import elapsed_us, position
 
@@ -157,7 +157,7 @@ def update_clock(world_id: UUID, changes: Control, conn: DB, actor: BrowserWrite
     origin_changed = "start_year" in settings
     technology_us = elapsed_us(clock)
     if reschedule or pace_changed or origin_changed:
-        reading = observe(conn, boot_id(), publish=False)
+        reading = control_boundary(conn)
         if world.active and not clock.paused:
             technology_us += settle_clock(conn, clock, reading, tick=False)
     if reschedule:

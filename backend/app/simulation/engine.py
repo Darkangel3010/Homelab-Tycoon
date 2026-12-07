@@ -213,12 +213,14 @@ def advance_one(
             with conn.begin_nested():
                 _complete(conn, clock, task, reading)
         except Exception as error:
-            if isinstance(error, DBAPIError) and (
-                error.connection_invalidated
-                or getattr(error.orig, "sqlstate", None)
-                in {"40001", "40P01", "57P01", "57P02", "57P03"}
-            ):
-                raise
+            if isinstance(error, DBAPIError):
+                state = getattr(error.orig, "sqlstate", "") or ""
+                if not error.connection_invalidated and state in {"55P03", "57014"}:
+                    # The savepoint removed this occurrence's effects. Yield the
+                    # claim so the next runnable world gets its turn.
+                    break
+                if error.connection_invalidated or not state.startswith(("22", "23")):
+                    raise
             _record_failure(conn, clock.world_id, task, reading, error)
         else:
             processed += 1

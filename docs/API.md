@@ -361,3 +361,5 @@ These checks clarify the agreed rules; they do not prescribe additional MVP feat
 ## Decision register
 
 API-001 through API-050 are approved design decisions. Exact endpoint naming, schemas, task state machines, security parameters and release scope remain subject to implementation design and the final documentation consistency review. No existing Git repository files are changed by this document alone.
+
+World creation, lifecycle changes and simulation clock controls return the versioned HTTP 503 `SERVICE_UNAVAILABLE` envelope when PostgreSQL contention or incomplete publisher evidence prevents a reconciled boundary. The failed transaction preserves the previous version and audit history. Retry after the publisher or database recovers.

@@ -9,7 +9,7 @@ from sqlalchemy import Connection, text
 
 from app.db.session import engine
 from app.main import app
-from app.simulation.continuity import Reading, observe
+from app.simulation.continuity import Reading
 from app.simulation.engine import advance_one, enqueue_sample, seed_sample
 from app.simulation.worker import progress_healthy
 from tests.test_platform import HEADERS, create_login
@@ -210,49 +210,35 @@ def test_sustained_delay_and_wall_discontinuities(delay: int) -> None:
 
 
 @INTEGRATION
-def test_durable_continuity_replacement_gap_and_database_restart() -> None:
-    with engine.connect() as conn, conn.begin() as txn:
-        conn.execute(text("SET LOCAL TIME ZONE 'Europe/Berlin'"))
-        conn.execute(text("UPDATE simulation.continuity SET boot_id=NULL,operational_us=0"))
-        assert observe(conn, "host", publish=True, monotonic_us=100_000_000).operational_us == 0
-        # Independent publisher samples are shared, including over a replacement.
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=106_000_123).operational_us
-            == 6_000_123
-        )
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=117_000_123).operational_us
-            == 17_000_123
-        )
-        conn.execute(
-            text("""UPDATE simulation.continuity
-                    SET wall_at=wall_at+interval '1 hour'""")
-        )
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=118_000_123).operational_us
-            == 18_000_123
-        )
-        conn.execute(
-            text("""UPDATE simulation.continuity
-                    SET wall_at=wall_at-interval '2 hours'""")
-        )
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=119_000_123).operational_us
-            == 19_000_123
-        )
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=150_000_000).operational_us
-            == 19_000_123
-        )
-        conn.execute(
-            text("""UPDATE simulation.continuity
-                    SET database_started=database_started-interval '1 second'""")
-        )
-        assert (
-            observe(conn, "host", publish=True, monotonic_us=151_000_000).operational_us
-            == 19_000_123
-        )
-        txn.rollback()
+def test_durable_continuity_replacement_gap_and_database_restart(clock_database, monkeypatch):
+    from app.simulation import continuity
+
+    now = 100_000_000
+    monkeypatch.setattr(continuity, "monotonic_us", lambda: now)
+    with clock_database.connect() as session:
+        with session.begin():
+            publisher = continuity.register(session, "host")
+        for instant, expected in (
+            (106_000_123, 6_000_123),
+            (117_000_123, 17_000_123),
+            (118_000_123, 18_000_123),
+            (119_000_123, 19_000_123),
+            (150_000_000, 19_000_123),
+        ):
+            now = instant
+            publisher.record(session)
+            with session.begin():
+                session.exec_driver_sql("SET LOCAL TIME ZONE 'Europe/Berlin'")
+                session.exec_driver_sql(
+                    "UPDATE simulation.continuity SET wall_at=wall_at+interval '1 hour'"
+                )
+                assert continuity.publish(session).operational_us == expected
+        with clock_database.begin() as standby:
+            assert continuity.register(standby, "different-clock") is None
+    with clock_database.begin() as replacement:
+        now = 5000
+        assert continuity.register(replacement, "different-clock") is not None
+        assert continuity.publish(replacement).operational_us == 19_000_123
 
 
 @INTEGRATION
@@ -345,7 +331,7 @@ def test_controls_settle_old_speed_and_preserve_noop(monkeypatch: pytest.MonkeyP
         Reading(BASE, baseline + period, True)
         for period in (4_000_700, 6_000_900, 100_000_000, 101_000_000)
     )
-    monkeypatch.setattr(routes, "observe", lambda *args, **kwargs: next(instants))
+    monkeypatch.setattr(routes, "control_boundary", lambda *args, **kwargs: next(instants))
     with TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin:
         create_login(admin, "administrator")
         identity = admin.post("/admin/worlds", json={"name": "Transition test"}).json()["id"]
@@ -446,7 +432,9 @@ def test_deactivation_settles_and_reactivation_excludes_inactive_time(monkeypatc
     baseline = 10**15
     seconds = 299
     monkeypatch.setattr(
-        worlds, "observe", lambda *_args, **_kw: Reading(BASE, baseline + seconds * 1_000_000, True)
+        worlds,
+        "control_boundary",
+        lambda *_args, **_kw: Reading(BASE, baseline + seconds * 1_000_000, True),
     )
     with TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin:
         create_login(admin, "administrator")

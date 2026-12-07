@@ -1,17 +1,18 @@
-"""Publish a shared, monotonic operational clock independently of world processing."""
+"""Accumulate the union of operating intervals witnessed by PostgreSQL sessions."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from time import monotonic_ns
+from time import monotonic_ns, sleep
 
-from sqlalchemy import Connection, text
+from psycopg.types.multirange import Multirange
+from psycopg.types.range import Range
+from sqlalchemy import Connection, RowMapping, text
+
+from app.platform.security import unavailable
 
 SAMPLE_SECONDS = 1
 LEASE_US = 15_000_000
-# Separate advisory namespace from world locks used by the platform.
-# The same kernel boot ID must also share the host monotonic time namespace.
-PUBLISHER_LOCK = "hashtextextended(:boot, 84403003)"
 
 
 @dataclass(frozen=True)
@@ -25,56 +26,182 @@ def boot_id() -> str:
     return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
 
-def observe(
-    conn: Connection,
-    boot: str,
-    *,
-    publish: bool,
-    monotonic_us: int | None = None,
-    reset: bool = False,
-    retry_since_us: int | None = None,
-) -> Reading:
-    # Take the sample after acquiring the lock. A waiting publisher must not move
-    # either watermark backward with a timestamp obtained before the prior commit.
-    state = conn.execute(text("SELECT * FROM simulation.continuity FOR UPDATE")).mappings().one()
-    wall, started = conn.execute(text("SELECT clock_timestamp(), pg_postmaster_start_time()")).one()
-    wall = wall.astimezone(UTC)
-    mono = monotonic_ns() // 1000 if monotonic_us is None else monotonic_us
-    same_boot = state.boot_id == boot
-    same_database = state.database_started == started
-    registered = state.boot_id is not None
-    if registered and (not same_boot or (not publish and monotonic_us is None)):
-        # Takeover requires evidence that the old host lost all publisher sessions.
-        # Wall-clock jumps cannot cause a healthy host to lose publication authority.
-        registered = not bool(
-            conn.scalar(
-                text("SELECT pg_try_advisory_xact_lock(" + PUBLISHER_LOCK + ")"),
-                {"boot": state.boot_id},
-            )
-        )
-    recent = 0 <= mono - state.worker_us < LEASE_US
-    # The same registered session can bridge a chain of prompt transaction retries.
-    retry_live = retry_since_us is not None and 0 <= mono - retry_since_us < LEASE_US
-    live = same_database and registered and (not same_boot or recent or retry_live)
-    operational = state.operational_us
-    if same_boot and live and not reset:
-        operational += max(0, mono - state.monotonic_us)
+def monotonic_us() -> int:
+    return monotonic_ns() // 1000
 
-    if publish and (same_boot or not live):
+
+def _lock_clock(conn: Connection) -> RowMapping:
+    return conn.execute(text("SELECT * FROM simulation.continuity FOR UPDATE")).mappings().one()
+
+
+@dataclass(frozen=True)
+class Evidence:
+    live: list[int]
+    earliest_live: int | None
+    latest_live: int | None
+    latest: int
+    coverage: Multirange[int]
+
+
+def _evidence(conn: Connection, cursor: int) -> Evidence:
+    # Membership can only grow under the clock lock. Check for disconnects BEFORE
+    # reading the journal so a departed session's final commit is always included.
+    live = list(
         conn.execute(
-            text("""UPDATE simulation.continuity SET boot_id=:boot, monotonic_us=:mono,
-                    worker_us=:mono, wall_at=:wall, operational_us=:operational,
-                    database_started=:started"""),
-            dict(boot=boot, mono=mono, wall=wall, operational=operational, started=started),
-        )
-        live = True
-    elif not publish and same_boot and live:
+            text("""
+        SELECT p.id FROM simulation.publishers p JOIN pg_locks l
+          ON l.locktype='advisory' AND l.classid=84403003 AND l.objid=p.id::oid
+          AND l.objsubid=2 AND l.mode='ShareLock' AND l.granted
+          AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+    """)
+        ).scalars()
+    )
+    row = conn.execute(
+        text("""
+        SELECT min(sampled_us) FILTER (WHERE id=ANY(:live)),
+               max(sampled_us) FILTER (WHERE id=ANY(:live)),
+               coalesce(max(sampled_us),:cursor),
+               coalesce(range_agg(coverage), '{}'::int8multirange)
+        FROM simulation.publishers
+    """),
+        dict(live=live, cursor=cursor),
+    ).one()
+    return Evidence(live, *row)
+
+
+def _settle(
+    conn: Connection, state: RowMapping, evidence: Evidence, through: int | None = None
+) -> Reading:
+    # A lagging live session may still fill a hole. Finalize holes only through
+    # the oldest live observation. Fully covered intervals can advance immediately.
+    cursor = state.monotonic_us
+    frontier = max(cursor, evidence.earliest_live if evidence.live else evidence.latest)
+    intervals = [(r.lower, r.upper) for r in evidence.coverage]
+    if through is not None and evidence.latest_live is not None:
+        intervals.append((evidence.latest_live, through))
+    operational = state.operational_us
+    for start, end in sorted(intervals):
+        if start > frontier:
+            break
+        operational += max(0, end - max(start, cursor))
+        cursor = max(cursor, end)
+        frontier = max(frontier, end)
+    wall = conn.scalar(text("SELECT clock_timestamp()")).astimezone(UTC)
+    conn.execute(
+        text("""
+        UPDATE simulation.continuity SET operational_us=:op,monotonic_us=:frontier,
+            worker_us=:frontier,
+            wall_at=CASE WHEN monotonic_us<:frontier THEN :wall ELSE wall_at END
+    """),
+        dict(op=operational, frontier=frontier, wall=wall),
+    )
+    conn.execute(
+        text("""
+        DELETE FROM simulation.publishers WHERE NOT (id=ANY(:live)) AND sampled_us<=:frontier
+    """),
+        dict(live=evidence.live, frontier=frontier),
+    )
+    return Reading(
+        wall, operational, frontier == through if through is not None else bool(evidence.live)
+    )
+
+
+@dataclass
+class Publisher:
+    id: int
+    last_us: int
+    pending: list[tuple[int, int]]
+
+    def record(self, conn: Connection) -> None:
+        now = monotonic_us()
+        if 0 < now - self.last_us < LEASE_US:
+            if self.pending and self.pending[-1][1] == self.last_us:
+                self.pending[-1] = self.pending[-1][0], now
+            else:
+                self.pending.append((self.last_us, now))
+        self.last_us = now
+        ranges = Multirange([Range(a, b) for a, b in self.pending])
+        # Plain MVCC read of the applied cursor. Sampling never waits for a
+        # world transaction or for the projection lock. Union makes retries safe.
+        with conn.begin():
+            conn.execute(
+                text("""
+                UPDATE simulation.publishers SET sampled_us=:now,coverage=
+                    (coverage + CAST(:ranges AS int8multirange)) *
+                    int8multirange(int8range(
+                        (SELECT monotonic_us FROM simulation.continuity), NULL))
+                WHERE id=:id
+            """),
+                dict(id=self.id, now=now, ranges=ranges),
+            )
+        self.pending.clear()
+
+
+def register(conn: Connection, boot: str) -> Publisher | None:
+    state = _lock_clock(conn)
+    arrival = monotonic_us()
+    evidence = _evidence(conn, state.monotonic_us)
+    if evidence.live and state.boot_id != boot:
+        return None
+    _settle(conn, state, evidence)
+    now = max(arrival, evidence.latest_live or arrival)
+    if not evidence.live:
+        # The old cohort is fully drained. The new cohort starts at zero
+        # duration even on the same host and after a PostgreSQL restart.
         conn.execute(
-            text("""UPDATE simulation.continuity SET monotonic_us=:mono,
-                    operational_us=:operational"""),
-            dict(mono=mono, operational=operational),
+            text("""
+            UPDATE simulation.continuity SET boot_id=:boot,
+                database_started=pg_postmaster_start_time(),
+                monotonic_us=:now,worker_us=:now,wall_at=clock_timestamp()
+        """),
+            dict(boot=boot, now=now),
         )
-    return Reading(wall, operational, live)
+    previous = evidence.latest_live
+    start = previous if previous is not None and 0 <= now - previous < LEASE_US else now
+    identity = conn.execute(
+        text("""
+        INSERT INTO simulation.publishers(sampled_us,coverage)
+        VALUES (:now,int8multirange(int8range(:start,:now))) RETURNING id
+    """),
+        dict(now=now, start=start),
+    ).scalar_one()
+    conn.execute(text("SELECT pg_advisory_lock_shared(84403003,:id)"), dict(id=identity))
+    return Publisher(identity, now, [])
+
+
+def publish(conn: Connection) -> Reading:
+    state = _lock_clock(conn)
+    return _settle(conn, state, _evidence(conn, state.monotonic_us))
+
+
+def control_boundary(conn: Connection) -> Reading:
+    state = _lock_clock(conn)
+    # A session observed live below covered this instant. Registration cannot
+    # begin while we hold the projection lock.
+    arrival = monotonic_us()
+    evidence = _evidence(conn, state.monotonic_us)
+    if not evidence.live:
+        return _settle(conn, state, evidence)
+    if state.boot_id == boot_id():
+        now = max(arrival, evidence.latest)
+        if evidence.latest_live is None or not 0 <= now - evidence.latest_live < LEASE_US:
+            unavailable()
+        result = _settle(conn, state, evidence, now)
+    else:
+        # Different monotonic domain. Linearize at a durable sample taken
+        # during this request; the world and projection are already locked.
+        initial = evidence.latest
+        while evidence.latest <= initial:
+            if monotonic_us() - arrival >= 4 * SAMPLE_SECONDS * 1_000_000:
+                unavailable()
+            sleep(0.05)
+            evidence = _evidence(conn, state.monotonic_us)
+            if not evidence.live:
+                return _settle(conn, state, evidence)
+        result = _settle(conn, state, evidence, evidence.latest_live)
+    if not result.current:
+        unavailable()
+    return result
 
 
 def committed(conn: Connection, boot: str) -> Reading:

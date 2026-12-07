@@ -23,7 +23,7 @@ from app.platform.security import (
     row,
     verifier,
 )
-from app.simulation.continuity import boot_id, observe
+from app.simulation.continuity import control_boundary
 from app.simulation.engine import mark_runnable_backlog, settle_clock
 
 router = APIRouter(tags=["worlds"])
@@ -352,6 +352,7 @@ def all_worlds(conn: DB, _: Admin) -> list[World]:
 @router.post("/admin/worlds", status_code=201)
 def create_world(body: WorldCreate, conn: DB, actor: AdminWrite) -> World:
     check_world_input(body)
+    control_boundary(conn)
     result = row(
         conn,
         """INSERT INTO worlds.worlds (name,access,kind,enrollment)
@@ -400,7 +401,7 @@ def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrit
     if body.version != current.version:
         raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
     if body.active != current.active:
-        reading = observe(conn, boot_id(), publish=False)
+        reading = control_boundary(conn)
         clock = (
             conn.execute(
                 text("SELECT * FROM simulation.clocks WHERE world_id=:world"), dict(world=world_id)

@@ -26,7 +26,7 @@ Approved planning direction; package adoption and implementation acceptance rema
 | REV-011 | Developer/test worlds in MVP; player sandbox later. |
 | REV-012 | Monetary persistence in integer minor units. |
 | REV-013 | RM-002 uses independent platform registration and per-world enrollment policies. Both support public, invitation-only, approval-based and closed modes. A global account retains a separate player identity in each world. See ARC-011–ARC-015, DM-002, API-003 and MVP-003. |
-| REV-014 | RM-003 technology pace changes apply prospectively. Settle the prior rate atomically, preserve fractional era position and reached release thresholds, and audit the previous and new pace. Simulation speed and technology pace are independent. The starting era sets initial release eligibility at world creation. Product lifecycle restrictions remain independent. See SIM-003, SIM-004, DM-001, API-041, API-043 and MVP-026. |
+| REV-014 | RM-003 technology pace changes apply prospectively. Settle the prior rate atomically at a reconciled operational boundary, preserve fractional era position and reached release thresholds, and audit the previous and new pace. Simulation speed and technology pace are independent. A transition with unresolved elapsed credit must return a retryable failure. The starting era sets initial release eligibility at world creation. Product lifecycle restrictions remain independent. See SIM-003, SIM-004, DM-001, API-041, API-043 and MVP-026. |
 
 ## Deferred additions
 

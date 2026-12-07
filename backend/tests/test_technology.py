@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from importlib import import_module
 from threading import Event
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from alembic.config import Config
@@ -10,9 +10,8 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, RowMapping, create_engine, text
+from sqlalchemy import Connection, RowMapping, text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.pool import NullPool
 
 from app.db.session import engine
 from app.main import app
@@ -35,26 +34,6 @@ def clock(conn: Connection, identity: UUID) -> RowMapping:
         .mappings()
         .one()
     )
-
-
-@pytest.fixture
-def migration_database():
-    name = f"technology_migration_{uuid4().hex}"
-    # Database creation and removal may wait for a checkpoint. Keep this allowance
-    # limited to the fixture's administrative connection.
-    with create_engine(
-        engine.url,
-        poolclass=NullPool,
-        isolation_level="AUTOCOMMIT",
-        connect_args={"options": "-c statement_timeout=30000"},
-    ).connect() as admin:
-        admin.exec_driver_sql(f"CREATE DATABASE {name}")
-        isolated = create_engine(engine.url.set(database=name), poolclass=NullPool)
-        try:
-            yield isolated
-        finally:
-            isolated.dispose()
-            admin.exec_driver_sql(f"DROP DATABASE {name}")
 
 
 @INTEGRATION
@@ -96,6 +75,10 @@ def technology_world():
         identity = UUID(admin.post("/admin/worlds", json={"name": "Technology test"}).json()["id"])
         with engine.begin() as conn:
             conn.execute(
+                text("SELECT id FROM worlds.worlds WHERE id=:world FOR NO KEY UPDATE"),
+                dict(world=identity),
+            )
+            conn.execute(
                 text("""UPDATE simulation.clocks SET operational_us=:base,
                         next_tick_us=:base+5000000,
                         elapsed_ms=0,technology_ms=0,elapsed_remainder_us=0,technology_remainder_us=0
@@ -121,7 +104,9 @@ def test_prospective_pace_switch_preserves_exact_position_and_gates(
     boundary = int(rate_us * year_fraction)
     readings = iter([boundary, boundary + 2 * rate_us, boundary + 2 * rate_us])
     monkeypatch.setattr(
-        routes, "observe", lambda *_args, **_kw: Reading(BASE, ORIGIN + next(readings), True)
+        routes,
+        "control_boundary",
+        lambda *_args, **_kw: Reading(BASE, ORIGIN + next(readings), True),
     )
     original = admin.get(path).json()
     paced = edit(admin, path, original["version"], technology_year_seconds=2 * FORTNIGHT)
@@ -158,7 +143,7 @@ def test_repeated_pace_changes_pause_and_recovery(
     admin, identity, path = technology_world
     versions = admin.get(path).json()
     now = ORIGIN
-    monkeypatch.setattr(routes, "observe", lambda *_args, **_kw: Reading(BASE, now, True))
+    monkeypatch.setattr(routes, "control_boundary", lambda *_args, **_kw: Reading(BASE, now, True))
     expected = Fraction(0)
     rate = FORTNIGHT
     for new_rate in (60, 127, 31536000, 127, 60, FORTNIGHT):
@@ -199,7 +184,7 @@ def test_pace_change_serializes_with_worker(
 
     monkeypatch.setattr(routes, "manage_world", signal_then_lock)
     monkeypatch.setattr(
-        routes, "observe", lambda *_args, **_kw: Reading(BASE, ORIGIN + 15_000_001, True)
+        routes, "control_boundary", lambda *_args, **_kw: Reading(BASE, ORIGIN + 15_000_001, True)
     )
     with ThreadPoolExecutor(max_workers=1) as pool:
         with engine.begin() as conn:
@@ -241,25 +226,27 @@ def test_world_creation_sets_initial_era_without_reaching_default() -> None:
 
 
 @INTEGRATION
-def test_publisher_retains_session_after_statement_timeout(migration_database, monkeypatch) -> None:
+def test_publisher_retains_session_after_statement_timeout(clock_database, monkeypatch) -> None:
     from app.simulation import worker
-
-    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
-    with migration_database.begin() as conn:
-        with Operations.context(MigrationContext.configure(conn)):
-            for script in reversed(list(scripts.walk_revisions("base", "head"))):
-                script.module.upgrade()
 
     sampled = Event()
     timed_out = Event()
     recovered = Event()
-    observe = worker.observe
+    publish = worker.publish
+    register = worker.register
+    registrations = []
+
+    def join(conn, boot):
+        participant = register(conn, boot)
+        registrations.append(conn.scalar(text("SELECT operational_us FROM simulation.continuity")))
+        return participant
+
     publication = []
 
     def sample(conn, *args, **kwargs):
         conn.exec_driver_sql("SET LOCAL statement_timeout = '80ms'")
         try:
-            result = observe(conn, *args, **kwargs)
+            result = publish(conn, *args, **kwargs)
         except DBAPIError:
             timed_out.set()
             raise
@@ -272,15 +259,16 @@ def test_publisher_retains_session_after_statement_timeout(migration_database, m
             recovered.set()
         return result
 
-    monkeypatch.setattr(worker, "engine", migration_database)
+    monkeypatch.setattr(worker, "engine", clock_database)
     monkeypatch.setattr(worker, "SAMPLE_SECONDS", 0.02)
-    monkeypatch.setattr(worker, "observe", sample)
+    monkeypatch.setattr(worker, "publish", sample)
+    monkeypatch.setattr(worker, "register", join)
     stop = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
         publisher = pool.submit(worker.publish_until_stop, stop, "review-clock")
         try:
             assert sampled.wait(3)
-            with migration_database.begin() as lock:
+            with clock_database.begin() as lock:
                 before = lock.execute(
                     text("SELECT monotonic_us,operational_us FROM simulation.continuity FOR UPDATE")
                 ).one()
@@ -305,4 +293,4 @@ def test_publisher_retains_session_after_statement_timeout(migration_database, m
             restart_stop.set()
             restarted.result(timeout=3)
     assert publication[next_sample][0] != pid
-    assert publication[next_sample].operational_us == credit
+    assert registrations[-1] == credit
