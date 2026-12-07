@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Ready for independent review | [Local DEV-030 evidence](#rm-003--simulation-engine). |
+| RM-003 | Ready for independent re-review | [Publisher journal and local DEV-030 evidence](#rm-003-publisher-journal-acceptance). |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -502,3 +502,64 @@ Cross-host handoff still skips the interval between independent monotonic
 clocks when continuity cannot be established. The previously documented
 technical debt remains. Independent re-review, hosted CI and owner acceptance
 are pending.
+
+## RM-003 publisher journal acceptance
+
+Local verification on `feature/rm-003-simulation-engine` against review baseline
+`c502ecaa22f4a3ad647315ca7bd9a6cf9dd594fd`. Implementation commit
+`eee54afddbcc54e1a32eae227d02bed6ac90af1e` updates the publisher,
+clock controls, task dispatcher, migration, CI and regression suite.
+[Clock publication and recovery](SIMULATION_ENGINE.md#publication-and-recovery)
+describes the lock order and the rules for applying credit.
+
+| Review finding | Local result |
+|---|---|
+| Same-host publisher replacement during contention | Resolved in regression tests. Eight consecutive two-second PostgreSQL statement timeouts covered both acquisition orders. Each recovered 20,000,008 operational microseconds at the handoff. After the incumbent disconnected, rollback, retry and repeat publication each yielded the same final total of 25,000,024 µs. A subsequent restart added zero credit for the unwitnessed interval. |
+| Lifecycle and REV-014 pace changes at a stale boundary | Resolved in regression tests. Concurrent API requests settled 18,000,003 µs for the deactivated world and 1,234,567 µs for the reactivated world. The paced world retained exactly 18,000,003/60,000,000 plus 1,234,567/120,000,000 technology years. A blocked request returned HTTP 503 with the version and audit history intact. A delayed publisher could later supply its full 19,000,000 µs. A control on another host waited for a source observation during the request. |
+| Infrastructure contention quarantining a healthy series | Resolved in regression tests. With a PostgreSQL SHARE lock on the event table, eight rounds exercised lock and statement timeouts. Both worlds received a claim each round. The recurring occurrence retained zero handler failures and no quarantine. After release it produced one event and one successor. A repeated dispatch found no work. |
+
+### DEV-030 local results
+
+- The final six-image Compose build and health checks passed in the isolated
+  `ht-rm003-journal` project using `compose.yaml` and `compose.acceptance.yaml`.
+  With writers stopped, `python -m app.simulation.worker --drain` succeeded.
+  Alembic walked from `20261207_0008` to bootstrap revision `20261205_0001`
+  and back to head. The migration regression refused a downgrade with pending
+  evidence and retained exactly 1,234,567 µs after drain, downgrade and upgrade.
+- `HT_PLATFORM_INTEGRATION=1 HT_PROXY_PROJECT=ht-rm003-journal pytest tests`
+  against the migrated PostgreSQL and Valkey services passed **51 tests in
+  65.38 s**, including authorization, isolation, interrupted transactions,
+  clock precision, pause, recovery and fair dispatch. The default backend run
+  passed 13 tests and skipped the 38 service-dependent cases. An earlier
+  targeted run exposed a race in the technology test fixture. It now takes
+  the world lock before installing its controlled clock state.
+- `npx playwright test` passed **3 Chromium tests in 10.3 s** using the
+  Acceptance world created by the backend suite in the same database.
+  Registration, world entry, administrator workflows, initial release era and
+  English/German presentation passed. Vitest passed **3 tests**.
+- Ruff lint and format checks, mypy, Bandit, locale validation, ESLint,
+  TypeScript checks, Prettier, the frontend production build, Hadolint and
+  shell syntax checks passed. Gitleaks found no secrets. Pip-audit and npm
+  audit found zero known vulnerabilities. Trivy refreshed its database and
+  reported zero findings on all six final images. Optional default yamllint
+  produced the same diagnostics as the reviewed baseline.
+- Live probes observed one scheduled event with zero players, overlapping
+  worker replacement, a frozen total during a five-second stop of all workers,
+  and continued simulation while Valkey was down. PostgreSQL downtime caused
+  worker health and readiness to fail while liveness remained HTTP 200.
+  Forced recreation preserved 1,690,201 simulation milliseconds, 16,902
+  technology milliseconds, 13 ticks, five distinct events and an exact
+  one-third-year anchor at 16,902,010 technology microseconds.
+- A separate 16-second PostgreSQL stop measured 22,510,469 µs between source
+  samples and 2,022,764 µs of operational credit. The clock excluded
+  20,487,705 µs across shutdown and recovery. The versioned system status
+  returned HTTP 503 with `SERVICE_UNAVAILABLE`, liveness returned HTTP 200,
+  and worker health passed after recovery. The successful probe used
+  `/api/v1/system/status` after restoring the full acceptance stack.
+
+The conservative cross-host handoff remains in effect. An unresolved interval
+held open by a stalled publisher can delay controls until recovery or replacement.
+The RM-002 migration fixture dependency, TypeScript locale-comment extraction,
+optional YAML style findings and the Starlette TestClient deprecation warning
+remain tracked. Full branch whitespace validation passed. Independent re-review,
+hosted CI and owner acceptance are pending. RM-004 remains planned.
