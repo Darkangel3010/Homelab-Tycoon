@@ -3,13 +3,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from importlib import import_module
-from threading import Barrier, Event
+from threading import Barrier, Event, local
+from time import monotonic, sleep
 
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError
 
 from app.main import app
@@ -237,38 +238,215 @@ def test_evidence_downgrade_requires_drained_clock(clock_database, monkeypatch):
     monkeypatch.setattr(continuity, "monotonic_us", lambda: now)
     with clock_database.connect() as session:
         with session.begin():
-            publisher = continuity.register(session, "test")
+            publisher = continuity.register(session, continuity.boot_id())
         now += 1_234_567
         publisher.record(session)
     with clock_database.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        protocol = import_module("migrations.versions.20261212_0009_observation_requests")
+        protocol.downgrade()
         with pytest.raises(DBAPIError, match="Reconcile"), conn.begin_nested():
             revision.downgrade()
+        # Pending 0008 coverage survives the protocol round trip and is usable
+        # by a new reader even though the source session has disconnected.
+        protocol.upgrade()
+        assert conn.scalar(text("SELECT observation_request FROM simulation.publishers")) == 0
         assert continuity.publish(conn).operational_us == 1_234_567
+        protocol.downgrade()
         revision.downgrade()
         revision.upgrade()
+        protocol.upgrade()
         assert continuity.control_boundary(conn).operational_us == 1_234_567
 
 
-def test_remote_control_requires_a_post_request_sample(clock_database, monkeypatch):
-    first_read = Event()
-    read_evidence = continuity._evidence
+def wait_for_request(conn, ticket):
+    deadline = monotonic() + 3
+    while (
+        conn.scalar(
+            text(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END "
+                "FROM simulation.observation_requests"
+            )
+        )
+        != ticket
+    ):
+        assert monotonic() < deadline
+        sleep(0.01)
 
-    def signal_read(conn, cursor):
-        snapshot = read_evidence(conn, cursor)
-        first_read.set()
-        return snapshot
 
-    def remote_control():
-        with clock_database.begin() as conn:
-            return continuity.control_boundary(conn)
+def world_state(conn, identity):
+    params = dict(world=identity)
+    return (
+        clock(conn, identity),
+        conn.execute(text("SELECT * FROM worlds.worlds WHERE id=:world"), params).one(),
+        conn.execute(
+            text("SELECT * FROM audit.events WHERE world_id=:world ORDER BY id"), params
+        ).all(),
+    )
 
-    with clock_database.connect() as session, ThreadPoolExecutor(max_workers=1) as pool:
+
+def test_remote_pace_rejects_delayed_publication_and_retries(clock_database, monkeypatch):
+    monkeypatch.setattr(security, "engine", clock_database)
+    monkeypatch.setattr(test_platform, "engine", clock_database)
+    source = local()
+    real_clock = continuity.monotonic_us
+    monkeypatch.setattr(continuity, "monotonic_us", lambda: getattr(source, "now", real_clock()))
+    updating = Event()
+
+    def before_write(conn, cursor, statement, parameters, context, many):
+        if "UPDATE simulation.publishers SET sampled_us" in statement:
+            updating.set()
+
+    with (
+        TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin,
+        clock_database.connect() as session,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        create_login(admin, "administrator")
+        identity = admin.post("/admin/worlds", json={"name": "Boundary"}).json()["id"]
+        path = f"/admin/worlds/{identity}/simulation"
+        assert (
+            admin.patch(path, json=dict(version=1, technology_year_seconds=60)).status_code == 200
+        )
+        source.now = 100_000_000
         with session.begin():
-            publisher = continuity.register(session, "other-host")
-        start = publisher.last_us
-        monkeypatch.setattr(continuity, "_evidence", signal_read)
-        boundary = pool.submit(remote_control)
-        assert first_read.wait(2)
-        assert not boundary.done()
+            publisher = continuity.register(session, "source-host")
+            before = world_state(session, identity)
+        event.listen(session, "before_cursor_execute", before_write)
+
+        def delayed_write():
+            source.now = 101_000_001
+            publisher.record(session)
+
+        change = dict(version=2, technology_year_seconds=120)
+        with clock_database.begin() as locker:
+            locker.execute(
+                text("SELECT id FROM simulation.publishers WHERE id=:id FOR UPDATE"),
+                dict(id=publisher.id),
+            )
+            publication = pool.submit(delayed_write)
+            assert updating.wait(2)
+            request = pool.submit(admin.patch, path, json=change)
+            wait_for_request(locker, 1)
+        publication.result(timeout=2)
+        failed = request.result(timeout=6)
+        assert failed.status_code == 503
+        assert failed.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+        with session.begin():
+            assert world_state(session, identity) == before
+            assert session.execute(
+                text("SELECT sampled_us,observation_request FROM simulation.publishers")
+            ).one() == (101_000_001, 0)
+        # A retry cannot use even an acknowledgement of the failed request.
+        source.now = 102_000_002
         publisher.record(session)
-        assert boundary.result(timeout=3).operational_us == publisher.last_us - start
+        retry = pool.submit(admin.patch, path, json=change)
+        with clock_database.begin() as observer:
+            wait_for_request(observer, 2)
+        source.now = 103_000_003
+        publisher.record(session)
+        assert retry.result(timeout=3).status_code == 200
+        with session.begin():
+            updated, _, audits = world_state(session, identity)
+            assert updated.version == before[0].version + 1
+            assert updated.technology_anchor_us == 3_000_003
+            assert position(updated, elapsed_us(updated)) == Fraction(3_000_003, 60_000_000)
+            assert sum(a.action == "world.technology_pace_changed" for a in audits) == 2
+
+
+def test_locked_clock_allows_peer_progress_before_release(clock_database):
+    with clock_database.begin() as conn:
+        target = world(conn, tick=1)
+        peer = world(conn, tick=1)
+        conn.execute(
+            text("UPDATE simulation.clocks SET last_dispatched=1 WHERE world_id=:peer"),
+            dict(peer=peer),
+        )
+        for identity in (target, peer):
+            enqueue_sample(conn, identity, "isolated-series", 1000, 300000)
+    with clock_database.begin() as maintenance:
+        maintenance.execute(
+            text("SELECT world_id FROM simulation.clocks WHERE world_id=:id FOR NO KEY UPDATE"),
+            dict(id=target),
+        )
+        for second in range(1, 5):
+            with clock_database.begin() as worker:
+                worker.exec_driver_sql("SET LOCAL lock_timeout='125ms'")
+                assert advance_one(worker, reading(second), 1) == (
+                    peer,
+                    1_000_000,
+                    int(second == 1),
+                )
+        assert clock(maintenance, target).tick_count == 0
+        assert clock(maintenance, peer).elapsed_ms == 4000
+        assert clock(maintenance, peer).tick_count == 4
+    with clock_database.begin() as worker:
+        assert advance_one(worker, reading(4), 1) == (target, 4_000_000, 1)
+        assert advance_one(worker, reading(4), 1) is None
+        for identity in (target, peer):
+            assert elapsed_us(clock(worker, identity)) == 4_000_000
+            assert (
+                worker.scalar(
+                    text("SELECT count(*) FROM simulation.events WHERE world_id=:id"),
+                    dict(id=identity),
+                )
+                == 1
+            )
+            assert (
+                worker.scalar(
+                    text(
+                        "SELECT count(*) FROM simulation.tasks WHERE world_id=:id "
+                        "AND series_key='isolated-series' AND due_ms=301000 "
+                        "AND completed_at IS NULL"
+                    ),
+                    dict(id=identity),
+                )
+                == 1
+            )
+
+
+@pytest.mark.parametrize("control", ["speed", "pause", "resume", "deactivate", "reactivate"])
+def test_remote_controls_roll_back_when_publisher_disappears(clock_database, monkeypatch, control):
+    monkeypatch.setattr(security, "engine", clock_database)
+    monkeypatch.setattr(test_platform, "engine", clock_database)
+    with (
+        TestClient(app, base_url="https://testserver/api/v1", headers=HEADERS) as admin,
+        clock_database.connect() as source,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        create_login(admin, "administrator")
+        identity = admin.post("/admin/worlds", json={"name": "Lifecycle"}).json()["id"]
+        path = f"/admin/worlds/{identity}"
+        sim = path + "/simulation"
+        version = 1
+        if control == "resume":
+            assert admin.patch(sim, json=dict(version=1, paused=True)).status_code == 200
+            version = 2
+        if control == "reactivate":
+            assert (
+                admin.put(path, json=dict(name="Lifecycle", version=1, active=False)).status_code
+                == 200
+            )
+            version = 2
+        with source.begin():
+            before = world_state(source, identity)
+            continuity.register(source, "source-host")
+        if control in {"deactivate", "reactivate"}:
+            request = pool.submit(
+                admin.put,
+                path,
+                json=dict(name="Lifecycle", version=version, active=control == "reactivate"),
+            )
+        else:
+            setting = {"speed": 3} if control == "speed" else {"paused": control == "pause"}
+            request = pool.submit(admin.patch, sim, json=dict(version=version, **setting))
+        with clock_database.begin() as observer:
+            wait_for_request(observer, 1)
+        source.close()
+        response = request.result(timeout=3)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+        with clock_database.begin() as observer:
+            assert world_state(observer, identity) == before
+            with pytest.raises(security.PlatformError) as no_source:
+                continuity.control_boundary(observer)
+            assert no_source.value.status == 503

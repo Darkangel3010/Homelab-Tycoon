@@ -167,14 +167,14 @@ def advance_one(
     operational = reading.operational_us
     candidate = row(
         conn,
-        """SELECT c.world_id FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id
+        """SELECT c.world_id FROM worlds.worlds w JOIN simulation.clocks c ON c.world_id=w.id
             WHERE w.active AND NOT c.paused AND c.operational_us<=:operational
                 AND (c.next_tick_us<=:operational OR EXISTS (
                     SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
                     AND t.completed_at IS NULL AND t.quarantined_at IS NULL
                     AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
                 )) ORDER BY c.last_dispatched,c.next_tick_us,c.world_id
-            LIMIT 1 FOR NO KEY UPDATE OF w SKIP LOCKED""",
+            LIMIT 1 FOR NO KEY UPDATE OF w,c SKIP LOCKED""",
         operational=operational,
     )
     if candidate is None:

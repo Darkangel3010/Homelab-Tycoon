@@ -40,6 +40,7 @@ class Evidence:
     earliest_live: int | None
     latest_live: int | None
     latest: int
+    acknowledged: int
     coverage: Multirange[int]
 
 
@@ -61,6 +62,7 @@ def _evidence(conn: Connection, cursor: int) -> Evidence:
         SELECT min(sampled_us) FILTER (WHERE id=ANY(:live)),
                max(sampled_us) FILTER (WHERE id=ANY(:live)),
                coalesce(max(sampled_us),:cursor),
+               coalesce(max(observation_request) FILTER (WHERE id=ANY(:live)),0),
                coalesce(range_agg(coverage), '{}'::int8multirange)
         FROM simulation.publishers
     """),
@@ -113,26 +115,32 @@ class Publisher:
     pending: list[tuple[int, int]]
 
     def record(self, conn: Connection) -> None:
-        now = monotonic_us()
-        if 0 < now - self.last_us < LEASE_US:
-            if self.pending and self.pending[-1][1] == self.last_us:
-                self.pending[-1] = self.pending[-1][0], now
-            else:
-                self.pending.append((self.last_us, now))
-        self.last_us = now
-        ranges = Multirange([Range(a, b) for a, b in self.pending])
-        # Plain MVCC read of the applied cursor. Sampling never waits for a
-        # world transaction or for the projection lock. Union makes retries safe.
+        # Read the request before sampling. The acknowledgement and this exact
+        # sample become visible in the same journal commit, including on retry.
         with conn.begin():
+            request = conn.execute(
+                text(
+                    "SELECT CASE WHEN is_called THEN last_value ELSE 0 END "
+                    "FROM simulation.observation_requests"
+                )
+            ).scalar_one()
+            now = monotonic_us()
+            if 0 < now - self.last_us < LEASE_US:
+                if self.pending and self.pending[-1][1] == self.last_us:
+                    self.pending[-1] = self.pending[-1][0], now
+                else:
+                    self.pending.append((self.last_us, now))
+            self.last_us = now
+            ranges = Multirange([Range(a, b) for a, b in self.pending])
             conn.execute(
                 text("""
-                UPDATE simulation.publishers SET sampled_us=:now,coverage=
-                    (coverage + CAST(:ranges AS int8multirange)) *
+                UPDATE simulation.publishers SET sampled_us=:now, observation_request=:request,
+                    coverage=(coverage + CAST(:ranges AS int8multirange)) *
                     int8multirange(int8range(
                         (SELECT monotonic_us FROM simulation.continuity), NULL))
                 WHERE id=:id
             """),
-                dict(id=self.id, now=now, ranges=ranges),
+                dict(id=self.id, now=now, ranges=ranges, request=request),
             )
         self.pending.clear()
 
@@ -180,24 +188,32 @@ def control_boundary(conn: Connection) -> Reading:
     # begin while we hold the projection lock.
     arrival = monotonic_us()
     evidence = _evidence(conn, state.monotonic_us)
+    local_boot = boot_id()
     if not evidence.live:
+        if state.boot_id is not None and state.boot_id != local_boot:
+            unavailable()
         return _settle(conn, state, evidence)
-    if state.boot_id == boot_id():
+    if state.boot_id == local_boot:
         now = max(arrival, evidence.latest)
         if evidence.latest_live is None or not 0 <= now - evidence.latest_live < LEASE_US:
             unavailable()
         result = _settle(conn, state, evidence, now)
     else:
-        # Different monotonic domain. Linearize at a durable sample taken
-        # during this request; the world and projection are already locked.
-        initial = evidence.latest
-        while evidence.latest <= initial:
+        # nextval is immediately visible to publishers while this transaction
+        # holds the projection lock. Each control, including a retry, has a
+        # distinct ticket. A sample already in flight cannot acknowledge it.
+        request = conn.execute(
+            text("SELECT nextval('simulation.observation_requests')")
+        ).scalar_one()
+        while evidence.acknowledged != request:
             if monotonic_us() - arrival >= 4 * SAMPLE_SECONDS * 1_000_000:
                 unavailable()
             sleep(0.05)
             evidence = _evidence(conn, state.monotonic_us)
             if not evidence.live:
-                return _settle(conn, state, evidence)
+                unavailable()
+        # All live samples belong to the same source boot. The newest is at
+        # least as recent as the sample that acknowledged this request.
         result = _settle(conn, state, evidence, evidence.latest_live)
     if not result.current:
         unavailable()
