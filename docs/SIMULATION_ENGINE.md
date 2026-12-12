@@ -56,23 +56,42 @@ before its sample commits can recover only coverage another session witnessed.
 If a stalled session holds open an unresolved gap, inspect worker health and
 replace the stalled publisher so its final evidence can be drained.
 
-A local administrator's request uses a fresh live witness for its monotonic
-boundary. A request on another host waits up to four seconds for a new
-source-host observation during the request. The database statement timeout
-also bounds individual lock waits. If every publisher has disconnected, the
-fully drained clock is a valid frozen boundary. If the boundary cannot be
-reconciled, the API returns HTTP 503 with `SERVICE_UNAVAILABLE`. The world,
-clock settings, version and audit records roll back together. The client can
-retry the same version. Tick dispatch reads the committed projection and takes
-only a world lock. Controls of existing worlds take the world lock before the
+An API host on the publisher's boot uses a fresh live witness for its
+monotonic boundary. An API host on a different boot takes a ticket from a
+PostgreSQL sequence while holding the projection lock. Sequence allocation is
+immediately visible and survives transaction rollback. With sequence cache
+size one, each request and retry gets a distinct ticket in allocation order.
+
+Each publisher reads the issued ticket before taking its monotonic sample,
+then commits the ticket, sample and journal ranges together. The API waits up
+to four seconds for a live publisher to acknowledge its ticket. All live
+registrations share one source boot, so the latest live sample in that
+snapshot is at least as recent as the acknowledged observation. The API
+measures the wait on its own host. Committing a pre-request sample during
+the wait cannot satisfy the request. The PostgreSQL statement timeout bounds
+individual lock waits.
+
+An uninitialized deployment or a local source boot with no publishers can
+use the fully drained frozen clock. A known remote source without a live
+publisher returns HTTP 503. An unresolved interval can stall the shared
+projection for all active worlds until the witness recovers or disconnects.
+The progress probe reports the stall once the clock lease expires.
+If reconciliation fails, the API returns HTTP 503 with `SERVICE_UNAVAILABLE`.
+The world, clock settings, version and audit records roll back together.
+Clients can retry with the previous version.
+
+Tick dispatch reads the committed projection and claims both the world and
+its clock. Controls of existing worlds take the world lock before the
 projection lock. Recording an observation requires neither lock.
 
 ## Processing, fairness and failures
 
 A world row lock serializes ticks, handlers and administrative transitions.
-Workers claim with skip-locked row locks and recheck eligibility after acquiring
-the lock. Runnable worlds are ordered by least recently dispatched, then by
-logical tick deadline and world ID. Each claim can settle a tick and dispatch a
+Workers request nonblocking row locks on the world and its clock in the same
+ordered claim. A conflict on either row skips that candidate. Workers recheck
+eligibility after the claim and retain the locks through clock settlement,
+task effects and dispatch-order updates. Runnable worlds are ordered by least
+recently dispatched, then by logical tick deadline and world ID. Each claim can settle a tick and dispatch a
 bounded task batch. Due tasks remain independently eligible after the tick, so
 follow-up batches drain overdue work without advancing the clocks twice. Task
 selection is ordered by durable simulation deadline and task key.
@@ -191,3 +210,10 @@ docker compose run --rm --no-deps backend python -m app.simulation.worker --drai
 The 0008 downgrade requires an empty journal. The drain command reports failure if any publisher remains registered.
 Use `alembic downgrade 20261206_0007` after draining. Earlier revision guards,
 including the REV-014 protection for pace history, still apply.
+
+Revision `20261212_0009` adds the observation-request sequence and an acknowledgement
+column initialized to zero on existing journals. Stop API and worker writers
+before upgrading or downgrading. This revision preserves pending coverage,
+the applied watermark, world clocks and audit history in both directions.
+Downgrading to 0008 removes the remote-control handshake. Keep remote clock
+controls disabled on that version until upgrading again.

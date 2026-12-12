@@ -40,6 +40,8 @@ Use separate configurable cadences according to the cost and urgency of each com
 
 These intervals are not accuracy guarantees. SLA durations and task completion must use elapsed simulation time rather than counting ticks; critical transitions may occur between periodic samples.
 
+Workers skip worlds with a locked world or clock row and continue processing other eligible worlds. A skipped world retains its elapsed credit and task deadlines.
+
 ### SIM-003 — Real, simulation and technology time [MVP/Core]
 
 Distinguish wall-clock time, simulation time for operational/economic processes, and technology time for the global product timeline. The persistent main world advances while players are offline. Speed worlds use configurable multipliers; a fivefold speed does not require fivefold polling frequency. Technology advances on a global schedule augmented by research and milestones, with era-compatible hardware and software catalogues (GD-012, GD-013, GD-028). New players enter the current world era.
@@ -52,7 +54,12 @@ REV-014 applies technology pace changes prospectively. Settle accrued active
 time at the previous rate and keep the exact fractional era position in the
 same transaction as the change and its audit event. Technology pace and
 simulation speed are independent. Preserve reached release thresholds across
-configuration changes. Product lifecycle rules still apply.
+configuration changes. A control on another host requires a source observation
+taken after that particular request began. This applies to technology pace,
+simulation speed, pause, resume, deactivation and reactivation. A delayed
+commit of an earlier sample cannot authorize the change. Failed reconciliation
+returns HTTP 503 and rolls back state, versions and audit entries.
+Product lifecycle rules still apply.
 
 ### SIM-004 — Persistence and recovery [MVP]
 

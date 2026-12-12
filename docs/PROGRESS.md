@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Ready for independent re-review | [Publisher journal and local DEV-030 evidence](#rm-003-publisher-journal-acceptance). |
+| RM-003 | Ready for independent re-review | [Remote controls, world isolation and local DEV-030 evidence](#rm-003-remote-controls-and-world-isolation). |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -563,3 +563,66 @@ The RM-002 migration fixture dependency, TypeScript locale-comment extraction,
 optional YAML style findings and the Starlette TestClient deprecation warning
 remain tracked. Full branch whitespace validation passed. Independent re-review,
 hosted CI and owner acceptance are pending. RM-004 remains planned.
+
+## RM-003 remote controls and world isolation
+
+Local remediation of the two findings from the independent review of
+`2a8f25cacb269b8bc70e6ddf5875ac359b77b5c6`. Implementation commit
+`8238cc3` covers the protocol, migration 0009, dispatcher, CI and PostgreSQL
+regressions. Commit `6262776` patches the images identified by this gate.
+
+| Finding | PostgreSQL result |
+|---|---|
+| High — remote control accepted a sample taken before the request | Remediated locally. A row lock delayed a sample taken at source offset 1,000,001 µs until after ticket 1 was issued. Its journal committed with acknowledgement 0. The API returned 503 and the complete clock, world row and world audit records compared equal to their pre-request snapshots. A published acknowledgement for ticket 1 could not satisfy the retry. Ticket 2 settled exactly 3,000,003 µs at 60 seconds/year before changing to 120 seconds/year. The version advanced once and one new pace audit was recorded. Source disconnect during speed, pause, resume, deactivation and reactivation also returned 503 and preserved each snapshot. |
+| Medium — a busy clock row stalled unrelated worlds | Remediated locally. The first clock stayed locked through four separate one-second worker transactions. The free world committed four ticks and 4,000 simulated ms during the lock. After release the skipped world received all 4,000,000 µs in one claim. Each world had one event and one pending successor at deadline 301,000 ms. Repeating the claim at the same time found no work. |
+
+### Local DEV-030 run
+
+- The seven focused PostgreSQL cases passed. The project used the documented
+  acceptance overlay and a separate proxy subnet because the default subnet
+  was already reserved. The final six-image clean build and health probes
+  passed on the fresh `ht-rm003-causal-final` volume.
+- With writers idle, the worker stopped and drained successfully. Alembic
+  downgraded from `20261212_0009` to `20261205_0001` and upgraded back to
+  `20261212_0009`. CI checks the new head.
+- Ruff lint and formatting, mypy, Bandit, locale validation, `pip check`,
+  shell syntax and Hadolint passed. ESLint, TypeScript, Prettier, three Vitest
+  tests and the production frontend build passed. The optional default
+  yamllint diagnostics matched the reviewed baseline on all three YAML files.
+- Pip-audit and npm audit each found zero known vulnerabilities. The first
+  Trivy pass flagged SQLite in both Python images, nginx in the frontend and
+  Go dependencies in the acceptance mail catcher. The final clean build used
+  Alpine sqlite-libs 3.54.1-r0, digest-pinned nginx 1.30.9 and Mailpit 1.35.0.
+  With the refreshed database, the repository scan script reported zero
+  findings across all six final images. No advisory exclusions were used.
+- On the final images, `pytest tests` with `HT_PLATFORM_INTEGRATION=1` and
+  `HT_PROXY_PROJECT=ht-rm003-causal-final` passed **57 tests in 70.42 s**,
+  including authorization, tenant isolation, interrupted transactions,
+  journal retention, dispatcher concurrency and exact fractional era progress.
+  The service-free run passed 13 tests and skipped 44 service-dependent
+  cases. The migration test preserved 1,234,567 µs of pending journal
+  coverage through a downgrade and upgrade of the observation protocol.
+- With the same project's backend-created world fixture and local Mailpit
+  endpoint, `npx playwright test` passed **3 Chromium tests in 6.0 s**.
+  Registration, verification, login, world administration, player enrollment
+  and English/German presentation passed.
+- A closed world with zero player identities produced an event by its third
+  tick. Overlapping workers continued dispatch. When Valkey stopped, the
+  world continued ticking, system status returned 503 and liveness returned
+  200. With the worker stopped and the publisher drained, the clock stayed
+  frozen. Forced service recreation retained exactly 2,019,454 simulation ms,
+  20,194 technology ms, 20 ticks, six events, a one-third-year anchor and
+  133,491,140 µs of operational time.
+- During a PostgreSQL stop of at least 16 seconds, worker progress health
+  failed, readiness and versioned status returned 503, and liveness returned
+  200. Across shutdown and recovery, 31,632,549 µs elapsed and the journal
+  credited 4,047,541 µs, excluding 27,585,008 µs. Worker progress health,
+  readiness and versioned status recovered.
+- The full branch whitespace check and redacted Gitleaks history scan passed.
+
+The remote regression used actual PostgreSQL sessions and a controlled source
+boot on a single physical host. The approved conservative cross-host handoff
+and the fail-safe delay for unresolved publisher intervals still apply.
+The existing migration-fixture dependency, locale-extractor comment issue,
+optional YAML style diagnostics and Starlette TestClient deprecation remain
+tracked. Independent re-review, hosted CI and owner acceptance are pending.
