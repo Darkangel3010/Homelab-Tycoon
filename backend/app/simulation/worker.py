@@ -74,6 +74,7 @@ def run() -> None:
                         result = advance_one(
                             conn, committed(conn, host_boot), settings.sim_task_batch
                         )
+                    HEARTBEAT.write_text(str(monotonic_ns()))
                     if result is None:
                         break
                     world, credited, events = result

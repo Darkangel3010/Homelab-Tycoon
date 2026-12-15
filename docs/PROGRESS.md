@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Ready for targeted security review | Functional findings independently closed. [PostgreSQL container security and DEV-030 evidence](#rm-003-postgresql-container-security-closure). |
+| RM-003 | Remediation in progress | Worker liveness and diagnostic retention findings require implementation and verification. |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -663,3 +663,18 @@ all seven advisories. [Alpine 3.24 security database](https://secdb.alpinelinux.
 
 The package remediation and scoped DEV-030 rerun are complete locally.
 Targeted independent review, hosted CI and owner acceptance remain pending.
+
+## RM-003 acceptance review follow-up
+
+Work began from `de3d7b0d35e9f79d7e06f2b87495f3494ca33bf6`.
+The worker now writes its heartbeat after each committed dispatch claim. This
+change has not yet been validated against the reported PostgreSQL SHARE lock
+scenario. Diagnostic events and completed tasks still grow without bound.
+Their cleanup must preserve the occurrence identities currently used for
+idempotency, as well as future gameplay history and deterministic replay.
+
+Ruff, formatting, mypy and Bandit passed. The service-free backend suite
+passed 13 tests and skipped 44 integration tests. PostgreSQL integration,
+migration, container security scanning and the requested retention regressions
+remain outstanding. RM-003 is not ready for acceptance. The next milestone
+remains RM-004 after review and owner acceptance.
