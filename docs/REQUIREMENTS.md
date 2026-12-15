@@ -331,7 +331,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-013 | Database migrations | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Revision 0004 preserves legacy IDs and grants. PostgreSQL verified safe rollback and rejected rollback for a closed world with an unentered grantee. |
 | DEV-014 | Development worlds | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Verified proxy trust, CSRF, revocation, invitation concurrency, recovery eligibility and dependency failure paths. |
-| DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | RM-002 remediation dependency audits, Gitleaks, Bandit and five-image Trivy scan passed. |
+| DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally through RM-003 scope | RM-002 dependency and security checks passed. RM-003 pinned the patched PostgreSQL Kerberos package. The fresh scan reported zero findings on all six images, including zero UNKNOWN. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
 | DEV-017 | CI/CD | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-001 and RM-002 verified | All four hosted jobs passed on RM-001 PR #1. Hosted checks passed for RM-002 PR #2. |
 | DEV-018 | Release channels | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-019 | Self-hosting | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Compose stack and recreation succeeded with loopback-only web ports. |
@@ -345,7 +345,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | RM-003 local gate rerun for causal clock controls, worker isolation and patched final images. Hosted CI and owner acceptance are pending. [Evidence](PROGRESS.md#rm-003-remote-controls-and-world-isolation). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | RM-003 functional evidence was independently reviewed. PostgreSQL startup, connectivity, persistence, migrations and the six-image scan passed after the Kerberos patch. Hosted CI and owner acceptance are pending. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | Both remaining findings remediated locally. Independent re-review, hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003-remote-controls-and-world-isolation). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | All functional findings independently closed. PostgreSQL container security remediation verified locally. Targeted review, hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |

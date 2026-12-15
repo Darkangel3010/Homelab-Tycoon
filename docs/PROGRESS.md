@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Ready for independent re-review | [Remote controls, world isolation and local DEV-030 evidence](#rm-003-remote-controls-and-world-isolation). |
+| RM-003 | Ready for targeted security review | Functional findings independently closed. [PostgreSQL container security and DEV-030 evidence](#rm-003-postgresql-container-security-closure). |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -626,3 +626,40 @@ and the fail-safe delay for unresolved publisher intervals still apply.
 The existing migration-fixture dependency, locale-extractor comment issue,
 optional YAML style diagnostics and Starlette TestClient deprecation remain
 tracked. Independent re-review, hosted CI and owner acceptance are pending.
+
+## RM-003 PostgreSQL container security closure
+
+The independent review of `26ba88230ce62ef0889d00c44ce177884c8b03f3`
+closed the functional simulation findings and identified seven Kerberos
+advisories in the PostgreSQL image. Commit
+`56d4973d3087bd8d60401c30e98fce86cd2fdbbe` pins `krb5-libs=1.22.4-r0`
+in the PostgreSQL Dockerfile. Alpine lists that revision as the fix for
+all seven advisories. [Alpine 3.24 security database](https://secdb.alpinelinux.org/v3.24/main.json)
+
+- In the fresh `ht-rm003-krb5` Compose project, `build --no-cache postgres`
+  rebuilt the affected image and `apk info -v` confirmed
+  `krb5-libs-1.22.4-r0` in the running container. The other five reviewed
+  images were reused. All six health checks passed, and the backend opened
+  an authenticated SQL connection as `homelab` and returned `1` from
+  PostgreSQL. Readiness and versioned API status returned HTTP 200 after
+  container recreation.
+- With the worker stopped and its publisher journal drained, Alembic
+  downgraded from `20261212_0009` to `20261205_0001` and upgraded back
+  to `20261212_0009 (head)`. A synthetic world retained the same UUID
+  after forced recreation of the PostgreSQL container on the same volume.
+- Trivy 0.77.0 downloaded fresh vulnerability data on 2026-12-15 at
+  22:32 UTC. The previous PostgreSQL image reproduced all seven UNKNOWN
+  findings for `krb5-libs 1.22.3-r0`. These were CVE-2026-131917,
+  CVE-2026-131918, CVE-2026-137717, CVE-2026-138338, CVE-2026-144713,
+  CVE-2026-144714 and CVE-2026-144716. The existing
+  `scripts/scan-compose-images.sh` gate exited successfully after the
+  package update. All six final images returned zero findings and the
+  explicit UNKNOWN count was zero. The run used no CVE exclusions.
+- Hadolint passed on the PostgreSQL Dockerfile.
+- Against the patched stack, the full PostgreSQL-backed backend suite passed
+  57 tests in 69.56 seconds. All three Chromium acceptance tests passed in
+  5.6 seconds using the backend-created world fixture and local Mailpit.
+  The existing Starlette TestClient deprecation warning remains tracked.
+
+The package remediation and scoped DEV-030 rerun are complete locally.
+Targeted independent review, hosted CI and owner acceptance remain pending.
