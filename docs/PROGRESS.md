@@ -678,3 +678,14 @@ passed 13 tests and skipped 44 integration tests. PostgreSQL integration,
 migration, container security scanning and the requested retention regressions
 remain outstanding. RM-003 is not ready for acceptance. The next milestone
 remains RM-004 after review and owner acceptance.
+
+### Follow-up integration check
+
+An isolated `ht-rm003-retention-review` PostgreSQL and Valkey project used
+the patched PostgreSQL image and a fresh named volume. Alembic upgraded the
+empty database to revision `20261212_0009`. With
+`HT_PLATFORM_INTEGRATION=1`, the backend suite passed 56 tests and skipped
+the live proxy test because no frontend proxy was started. Ruff, Ruff format,
+mypy and Bandit passed. The reported worker-loop contention scenario, bounded
+diagnostic retention, security image scans and migration downgrade verification
+remain outstanding. RM-003 remains in remediation.
