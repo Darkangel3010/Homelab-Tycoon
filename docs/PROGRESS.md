@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Independent re-review pending | [Cleanup reservations after transaction loss](#rm-003-cleanup-reservations-after-transaction-loss) verified locally. |
+| RM-003 | Independent review passed; owner acceptance pending | [Final independent review](#rm-003-final-independent-review). |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -874,3 +874,22 @@ and worker liveness thresholds still apply.
   deprecation warning remains tracked.
 
 Independent re-review, hosted CI and owner acceptance remain pending.
+
+## RM-003 final independent review
+
+Independent review of code commit `eaba3c825ae5a940eca3b09431dc156e6d03147a`
+returned **PASS**. All review findings are closed. Against isolated PostgreSQL
+and Valkey, the targeted command `pytest -vv -p no:cacheprovider
+tests/test_diagnostic_retention.py tests/test_worker_liveness.py` passed
+21 tests in 57.99 seconds. The review reproduced repeated PostgreSQL `25P04`
+timeouts and verified peer cleanup, reservation fencing, rollback, recovery
+and replay safety. Previously recorded DEV-030 evidence remains applicable.
+
+The five-second reservation and database outages can delay cleanup. Future
+performance work includes multi-worker throughput measurement, long-duration
+autovacuum behavior, and capacity verification at 1,000 active worlds.
+Existing 1,000-world figures are extrapolations. See the [capacity
+profile](SIMULATION_ENGINE.md#dev-026-capacity-measurements).
+
+Hosted CI and final owner acceptance remain pending. The next milestone is
+RM-004 after owner acceptance.

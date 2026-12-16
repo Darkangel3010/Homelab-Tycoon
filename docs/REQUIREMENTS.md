@@ -341,11 +341,11 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-023 | Documentation structure | [DEVELOPMENT.md](DEVELOPMENT.md) | Implemented (RM-001) | README, CONTRIBUTING, SECURITY, CHANGELOG |
 | DEV-024 | Architecture decision records | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-025 | Feature flags | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Diagnostic retention profiled locally for RM-003 | A peer completed pruning while repeated full transaction timeouts affected the oldest world. Existing WAL, latency and storage measurements remain a baseline. The 1,000-world figures are extrapolations. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
+| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Diagnostic retention profiled locally for RM-003 | A peer completed pruning while repeated full transaction timeouts affected the oldest world. Existing WAL, latency and storage measurements remain a baseline. The 1,000-world figures are extrapolations; multi-worker throughput, long-duration autovacuum and 1,000-world capacity remain future work. [Evidence](PROGRESS.md#rm-003-final-independent-review). |
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Repeated cleanup timeout and connection-loss remediation verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Repeated cleanup timeout and connection-loss remediation verified locally. Independent review passed with 21 targeted tests; hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-final-independent-review). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | The remaining cleanup scheduling finding is remediated and verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent review passed; owner acceptance pending | All review findings closed. Hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-final-independent-review). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |
