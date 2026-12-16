@@ -23,7 +23,11 @@ from app.simulation.continuity import (
     register,
 )
 from app.simulation.engine import advance_one
-from app.simulation.retention import maintain_one
+from app.simulation.retention import (
+    MaintenanceReservation,
+    maintain_reserved,
+    reserve_maintenance,
+)
 
 HEARTBEAT = Path.home() / ".homelab-simulation-heartbeat"
 logger = logging.getLogger(__name__)
@@ -57,19 +61,36 @@ def publish_until_stop(stopped: Event, boot: str) -> None:
             stopped.wait(SAMPLE_SECONDS)
 
 
+def _maintenance_now(conn: Connection) -> datetime:
+    conn.exec_driver_sql("SET LOCAL transaction_timeout='1500ms'")
+    conn.exec_driver_sql("SET LOCAL statement_timeout='1000ms'")
+    conn.exec_driver_sql("SET LOCAL lock_timeout='100ms'")
+    now: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    return now
+
+
 def maintain_diagnostics(settings: Settings) -> None:
+    reservation: MaintenanceReservation | None = None
     try:
+        # Commit scheduling independently. A terminated cleanup session cannot
+        # put this candidate back at the head of the queue.
         with engine.begin() as conn:
-            conn.exec_driver_sql("SET LOCAL transaction_timeout='1500ms'")
-            conn.exec_driver_sql("SET LOCAL statement_timeout='1000ms'")
-            conn.exec_driver_sql("SET LOCAL lock_timeout='100ms'")
-            now: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
-            result = maintain_one(conn, settings, now)
+            candidate, skipped = reserve_maintenance(conn, _maintenance_now(conn))
+        reservation = candidate
+        if reservation is None:
+            result: dict[str, object] = {}
+        else:
+            with engine.begin() as conn:
+                result = maintain_reserved(conn, settings, _maintenance_now(conn), reservation)
+        if skipped:
+            result["skipped_lock"] = True
     except SQLAlchemyError as error:
         logger.warning(
             json.dumps(
                 {
                     "event": "simulation.diagnostic_maintenance_retry",
+                    "world_id": str(reservation.world_id) if reservation else None,
+                    "retry_at": reservation.retry_at.isoformat() if reservation else None,
                     "sqlstate": getattr(error.orig, "sqlstate", None)
                     if isinstance(error, DBAPIError)
                     else None,
@@ -87,6 +108,7 @@ def maintain_diagnostics(settings: Settings) -> None:
                 "cleanup_lag_seconds",
                 "over_cap_pairs",
                 "retry_sqlstate",
+                "stale_reservation",
             )
         ):
             logger.info(json.dumps({"event": "simulation.diagnostic_maintenance", **result}))

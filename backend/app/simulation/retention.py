@@ -1,5 +1,6 @@
 """Bound the built-in diagnostic history while preserving its replay fence."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -172,8 +173,24 @@ def record_completion(conn: Connection, task: RowMapping, max_pairs: int) -> Non
     _prune(conn, state, task.due_ms, excess, 1)
 
 
-def maintain_one(conn: Connection, settings: Settings, now: datetime) -> dict[str, object]:
-    """Claim one world for backfill or a single bounded maintenance batch."""
+@dataclass(frozen=True)
+class MaintenanceReservation:
+    world_id: UUID
+    retry_at: datetime
+
+
+def _schedule_cleanup(conn: Connection, world: UUID, next_cleanup: datetime) -> None:
+    conn.execute(
+        text("""UPDATE simulation.diagnostic_series SET next_cleanup_at=:next
+                WHERE world_id=:world AND version=:version"""),
+        dict(next=next_cleanup, world=world, version=VERSION),
+    )
+
+
+def reserve_maintenance(
+    conn: Connection, now: datetime
+) -> tuple[MaintenanceReservation | None, bool]:
+    """Move one due world to its retry time before attempting any cleanup."""
     oldest = row(
         conn,
         """SELECT world_id FROM simulation.diagnostic_series
@@ -182,25 +199,44 @@ def maintain_one(conn: Connection, settings: Settings, now: datetime) -> dict[st
         now=now,
     )
     if oldest is None:
-        return {}
-    state = row(
+        return None, False
+    candidate = row(
         conn,
-        """SELECT d.* FROM worlds.worlds w JOIN simulation.clocks c ON c.world_id=w.id
+        """SELECT d.world_id FROM worlds.worlds w JOIN simulation.clocks c ON c.world_id=w.id
            JOIN simulation.diagnostic_series d ON d.world_id=w.id
            WHERE d.blocked_reason IS NULL AND d.next_cleanup_at<=:now
-           ORDER BY d.next_cleanup_at,d.world_id LIMIT 1 FOR NO KEY UPDATE OF w,c SKIP LOCKED""",
+           ORDER BY d.next_cleanup_at,d.world_id LIMIT 1 FOR NO KEY UPDATE OF w,c,d SKIP LOCKED""",
         now=now,
     )
-    if state is None:
-        return {"skipped_lock": True}
-    # Recheck after locking. Another worker could have finished between statements.
-    state = checkpoint(conn, state.world_id)
+    if candidate is None:
+        return None, True
+    # Another worker could have finished between the candidate read and the claim.
+    state = checkpoint(conn, candidate.world_id)
     if state.blocked_reason is not None or state.next_cleanup_at > now:
-        return {"skipped_lock": True}
-    result: dict[str, object] = {
-        "world_id": str(state.world_id),
-        "skipped_lock": state.world_id != oldest.world_id,
-    }
+        return None, True
+    retry_at = now + timedelta(seconds=RETRY_DELAY_SECONDS)
+    _schedule_cleanup(conn, state.world_id, retry_at)
+    return MaintenanceReservation(state.world_id, retry_at), state.world_id != oldest.world_id
+
+
+def maintain_reserved(
+    conn: Connection, settings: Settings, now: datetime, reservation: MaintenanceReservation
+) -> dict[str, object]:
+    """Apply one bounded batch under the world lock after the reservation commits."""
+    result: dict[str, object] = {"world_id": str(reservation.world_id)}
+    if now >= reservation.retry_at:
+        return {**result, "stale_reservation": True}
+    claimed = row(
+        conn,
+        """SELECT w.id FROM worlds.worlds w JOIN simulation.clocks c ON c.world_id=w.id
+           WHERE w.id=:world FOR NO KEY UPDATE OF w,c SKIP LOCKED""",
+        world=reservation.world_id,
+    )
+    if claimed is None:
+        return {**result, "skipped_lock": True}
+    state = checkpoint(conn, reservation.world_id)
+    if state.blocked_reason is not None or state.next_cleanup_at != reservation.retry_at:
+        return {**result, "stale_reservation": True}
     limit = settings.sim_diagnostic_maintenance_batch
     try:
         with conn.begin_nested():
@@ -244,17 +280,11 @@ def maintain_one(conn: Connection, settings: Settings, now: datetime) -> dict[st
         sqlstate = getattr(error.orig, "sqlstate", None)
         if error.connection_invalidated or sqlstate not in {"55P03", "57014"}:
             raise
-        # The savepoint rolled back the batch. Keep the world claim long enough
-        # to commit a retry time without changing any history or checkpoints.
-        delay = RETRY_DELAY_SECONDS
-        result = {
+        # The already committed reservation still sets the next eligible time.
+        return {
             "world_id": str(state.world_id),
             "retry_sqlstate": sqlstate,
-            "retry_in_seconds": delay,
+            "retry_at": reservation.retry_at.isoformat(),
         }
-    conn.execute(
-        text("""UPDATE simulation.diagnostic_series SET next_cleanup_at=:next
-                WHERE world_id=:world AND version=:version"""),
-        dict(next=now + timedelta(seconds=delay), world=state.world_id, version=VERSION),
-    )
+    _schedule_cleanup(conn, state.world_id, now + timedelta(seconds=delay))
     return result
