@@ -159,6 +159,8 @@ Support a future content-package interface for fictional manufacturers, hardware
 
 ### ARC-010 — Worker responsibilities
 
+RM-003 records per-session monotonic evidence in PostgreSQL before reconciling the shared operational clock. Workers serialize world effects independently. See [publication and recovery](SIMULATION_ENGINE.md#publication-and-recovery) for transaction boundaries, lock order and handoff.
+
 | Logical worker | Responsibilities |
 |---|---|
 | Simulation | Hardware, resources and services |
@@ -170,6 +172,12 @@ Support a future content-package interface for fictional manufacturers, hardware
 | Maintenance | Aggregation and retention |
 
 Initially one worker can handle multiple responsibilities. Split by measured workload later. Use durable tasks, bounded processing batches, idempotent handlers and explicit ownership of world updates. Coordinate workers so the same scheduled transition is not applied concurrently; avoid uncontrolled overlapping ticks. Detailed execution and locking design remains open.
+
+The RM-003 diagnostic sampler uses one completion checkpoint per world and
+series version. Dispatch and maintenance use the same world and clock locks.
+Bounded maintenance runs in the simulation worker in a separate transaction.
+Only explicitly classified diagnostic records expire under this policy.
+See [diagnostic history](SIMULATION_ENGINE.md#diagnostic-history).
 
 ### ARC-011 — World isolation
 

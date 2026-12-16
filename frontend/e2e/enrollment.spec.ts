@@ -65,6 +65,7 @@ test("players and administrators can complete world enrollment in the browser", 
     ["approval", world],
   ]) {
     await adminPage.getByLabel("World name").fill(name);
+    await adminPage.getByLabel("Starting technology year").fill("1998");
     await adminPage.getByLabel("Initial enrollment policy").selectOption(mode);
     const created = adminPage.waitForResponse(
       (response) =>
@@ -75,6 +76,12 @@ test("players and administrators can complete world enrollment in the browser", 
     expect(response.status()).toBe(201);
     const initial = (await response.json()) as { id: string; enrollment: string };
     expect(initial.enrollment).toBe(mode);
+    const clock = await adminPage.request.get(`/api/v1/admin/worlds/${initial.id}/simulation`);
+    expect(clock.ok()).toBe(true);
+    expect(await clock.json()).toMatchObject({
+      technology_year: 1998,
+      technology_release_year: 1998,
+    });
     const firstView = await playerPage.request.get("/api/v1/worlds");
     expect(await firstView.json()).toEqual(
       expect.arrayContaining([

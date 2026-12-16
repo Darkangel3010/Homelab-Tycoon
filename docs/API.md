@@ -270,6 +270,8 @@ Expose `/achievements`, `/achievements/progress`, `/statistics/player`, `/statis
 
 Expose available worlds, technology era, simulation speed, difficulty, population, rules, maintenance and capabilities. Reserve `/world-transfers` for future controlled migration (see ARC-051). This does not authorize implementation of transfers in the MVP or economic transfers from sandbox or speed worlds into the main world.
 
+RM-003 exposes the committed simulation clock to authorized players and exposes diagnostics and maintenance controls to world administrators. World creation accepts an optional `start_year` between 1900 and 2200 and defaults to 2000. It sets initial release eligibility in the creation transaction. The clock exposes the current era and highest reached release year. A versioned pace change applies prospectively and records the previous and new rates in the administrator audit log. See [Simulation Engine](SIMULATION_ENGINE.md#technology-pace-and-eligibility-rev-014).
+
 ### API-042 — Education API (future)
 
 Expose `/education/classes`, `/education/scenarios`, `/education/assignments`, `/education/assessments`, `/education/progress`, and `/education/checkpoints`. Teachers may manage only assigned learning environments. Education worlds use the same simulation with additional scenarios, assessment and reset controls (see GD-061).
@@ -359,3 +361,5 @@ These checks clarify the agreed rules; they do not prescribe additional MVP feat
 ## Decision register
 
 API-001 through API-050 are approved design decisions. Exact endpoint naming, schemas, task state machines, security parameters and release scope remain subject to implementation design and the final documentation consistency review. No existing Git repository files are changed by this document alone.
+
+World creation, lifecycle changes and simulation clock controls return the versioned HTTP 503 `SERVICE_UNAVAILABLE` envelope when PostgreSQL contention or incomplete publisher evidence prevents a reconciled boundary. A control using a remote time source requires that source to acknowledge this request with a fresh observation. The failed transaction preserves the previous version and audit history. Retry after the publisher or database recovers.

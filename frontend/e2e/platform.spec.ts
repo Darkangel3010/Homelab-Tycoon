@@ -45,9 +45,15 @@ test("register, verify by email, sign in, enter a world and sign out", async ({
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Acceptance world", exact: true }).first().click();
   await expect(page.getByRole("status")).toContainText("Entered Acceptance world.");
+  const simulation = page.getByRole("region", { name: "World simulation" });
+  await expect(simulation.getByText("Technology year")).toBeVisible();
+  await expect(simulation.getByText("Running", { exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Language" }).selectOption("de");
   await expect(page.getByRole("heading", { name: "Welt auswählen" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Acceptance world betreten.");
+  await expect(page.getByRole("region", { name: "Weltsimulation" })).toContainText(
+    "Technologiejahr",
+  );
   await page.getByRole("button", { name: "Abmelden" }).click();
   await expect(page.getByRole("heading", { name: "Anmelden" })).toBeVisible();
 

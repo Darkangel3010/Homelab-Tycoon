@@ -40,6 +40,8 @@ Use separate configurable cadences according to the cost and urgency of each com
 
 These intervals are not accuracy guarantees. SLA durations and task completion must use elapsed simulation time rather than counting ticks; critical transitions may occur between periodic samples.
 
+Workers skip worlds with a locked world or clock row and continue processing other eligible worlds. A skipped world retains its elapsed credit and task deadlines.
+
 ### SIM-003 — Real, simulation and technology time [MVP/Core]
 
 Distinguish wall-clock time, simulation time for operational/economic processes, and technology time for the global product timeline. The persistent main world advances while players are offline. Speed worlds use configurable multipliers; a fivefold speed does not require fivefold polling frequency. Technology advances on a global schedule augmented by research and milestones, with era-compatible hardware and software catalogues (GD-012, GD-013, GD-028). New players enter the current world era.
@@ -48,7 +50,24 @@ Proposed main-world technology pace: one technology year per 14 real days, start
 
 MVP-004 proposes 2000 as the classic start; 1998 is an alternative illustrative era. Both require compatible starting content and are configurable; the clock example above is not a mandated default.
 
+REV-014 applies technology pace changes prospectively. Settle accrued active
+time at the previous rate and keep the exact fractional era position in the
+same transaction as the change and its audit event. Technology pace and
+simulation speed are independent. Preserve reached release thresholds across
+configuration changes. A control on another host requires a source observation
+taken after that particular request began. This applies to technology pace,
+simulation speed, pause, resume, deactivation and reactivation. A delayed
+commit of an earlier sample cannot authorize the change. Failed reconciliation
+returns HTTP 503 and rolls back state, versions and audit entries.
+Product lifecycle rules still apply.
+
 ### SIM-004 — Persistence and recovery [MVP]
+
+For RM-003, committed publisher observations establish operational time.
+Overlapping observations count once. A lifecycle or rate transition requires
+a reconciled boundary. Ambiguous credit remains pending and the client can
+retry a rejected change. PostgreSQL lock contention preserves the occurrence's
+handler retry budget. See [clock recovery](SIMULATION_ENGINE.md#publication-and-recovery).
 
 Persist world state, task deadlines and financial transactions across restarts. Completed transactions must not be repeated during recovery. Planned maintenance may pause a world. Real game-server downtime must not count as simulated SLA violations. Define consistent pause/resume and recovery semantics; the exact catch-up policy remains open. Recovery must not create duplicate deliveries, charges or rewards.
 

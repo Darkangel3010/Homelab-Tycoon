@@ -23,6 +23,8 @@ from app.platform.security import (
     row,
     verifier,
 )
+from app.simulation.continuity import control_boundary
+from app.simulation.engine import mark_runnable_backlog, settle_clock
 
 router = APIRouter(tags=["worlds"])
 
@@ -35,6 +37,10 @@ class WorldInput(BaseModel):
     access: Literal["open", "restricted"] = "restricted"
     kind: Literal["main", "private", "development"] = "main"
     enrollment: Enrollment | None = None
+
+
+class WorldCreate(WorldInput):
+    start_year: Annotated[int, Field(ge=1900, le=2200)] = 2000
 
 
 class WorldUpdate(WorldInput):
@@ -344,17 +350,22 @@ def all_worlds(conn: DB, _: Admin) -> list[World]:
 
 
 @router.post("/admin/worlds", status_code=201)
-def create_world(body: WorldInput, conn: DB, actor: AdminWrite) -> World:
+def create_world(body: WorldCreate, conn: DB, actor: AdminWrite) -> World:
     check_world_input(body)
+    control_boundary(conn)
     result = row(
         conn,
         """INSERT INTO worlds.worlds (name,access,kind,enrollment)
            VALUES (:name,:access,:kind,:enrollment) RETURNING *""",
-        **body.model_dump(exclude={"enrollment"}),
+        **body.model_dump(exclude={"enrollment", "start_year"}),
         enrollment=body.enrollment or ("public" if body.access == "open" else "invitation"),
     )
     if result is None:
         raise RuntimeError("Expected a row from INSERT RETURNING")
+    conn.execute(
+        text("UPDATE simulation.clocks SET start_year=:start_year WHERE world_id=:world"),
+        dict(start_year=body.start_year, world=result.id),
+    )
     audit(conn, "world.created", actor.account, world=result.id, target=result.id)
     return World.model_validate(result)
 
@@ -387,6 +398,19 @@ def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrit
     if policy == "public" and body.access == "restricted":
         # A legacy visibility update must not expose a restricted world for public enrollment.
         policy = "invitation"
+    if body.version != current.version:
+        raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
+    if body.active != current.active:
+        reading = control_boundary(conn)
+        clock = (
+            conn.execute(
+                text("SELECT * FROM simulation.clocks WHERE world_id=:world"), dict(world=world_id)
+            )
+            .mappings()
+            .one()
+        )
+        if current.active and not clock.paused:
+            settle_clock(conn, clock, reading, tick=False)
     updated = row(
         conn,
         """UPDATE worlds.worlds SET
@@ -398,6 +422,15 @@ def update_world(world_id: UUID, body: WorldUpdate, conn: DB, actor: BrowserWrit
     )
     if updated is None:
         raise PlatformError(409, "VERSION_CONFLICT", message_key="errors.version_conflict")
+    if body.active != current.active:
+        baseline = max(clock.operational_us, reading.operational_us)
+        conn.execute(
+            text("""UPDATE simulation.clocks SET operational_us=:baseline,next_tick_us=:baseline,
+                    observed_at=:wall,backlog_since_us=NULL WHERE world_id=:world"""),
+            dict(world=world_id, baseline=baseline, wall=reading.wall),
+        )
+        if body.active:
+            mark_runnable_backlog(conn, world_id, reading.operational_us)
     if body.access != current.access or body.active != current.active:
         conn.execute(
             text(

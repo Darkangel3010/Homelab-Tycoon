@@ -15,11 +15,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 
 from app.api.routes import APIError, ErrorEnvelope, router
-from app.db.session import close_database
+from app.db.session import close_database, retryable_transaction
 from app.platform.enrollment import router as enrollment
 from app.platform.identity import router as identity
 from app.platform.security import CSRF_HEADER, PlatformError
 from app.platform.worlds import router as worlds
+from app.simulation.routes import router as simulation
 
 
 @asynccontextmanager
@@ -58,6 +59,7 @@ errors[405]["headers"] = {
 app.include_router(identity, prefix="/api/v1", responses=errors)
 app.include_router(worlds, prefix="/api/v1", responses=errors)
 app.include_router(enrollment, prefix="/api/v1", responses=errors)
+app.include_router(simulation, prefix="/api/v1", responses=errors)
 
 
 @app.exception_handler(PlatformError)
@@ -148,7 +150,7 @@ async def database_error(request: Request, exc: DBAPIError | PoolTimeout) -> JSO
                 or sqlstate in {"57P01", "57P02", "57P03"}
             )
         )
-        if not disconnected:
+        if not disconnected and not retryable_transaction(exc):
             logging.getLogger(__name__).error(
                 "Database operation failed (request_id=%s)", request.state.request_id
             )
