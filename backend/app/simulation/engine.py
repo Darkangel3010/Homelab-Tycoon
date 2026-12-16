@@ -1,6 +1,7 @@
 """Process one world per transaction with the world row as the serialization lock."""
 
 import logging
+from collections.abc import Callable
 from hashlib import sha256
 from uuid import UUID
 
@@ -218,7 +219,11 @@ def _record_failure(
 
 
 def advance_one(
-    conn: Connection, reading: Reading, task_limit: int
+    conn: Connection,
+    reading: Reading,
+    task_limit: int,
+    *,
+    on_task_progress: Callable[[], None] | None = None,
 ) -> tuple[UUID, int, int] | None:
     if not reading.current:
         return None
@@ -286,6 +291,10 @@ def advance_one(
             _record_failure(conn, clock.world_id, task, reading, error)
         else:
             processed += 1
+            if on_task_progress is not None:
+                # The savepoint released successfully. The claim still owns
+                # the outer transaction and commits all of its effects together.
+                on_task_progress()
     conn.execute(
         text("""UPDATE simulation.clocks c
                 SET last_dispatched=nextval('simulation.dispatch_order'),

@@ -61,6 +61,7 @@ def maintain_diagnostics(settings: Settings) -> None:
     try:
         with engine.begin() as conn:
             conn.exec_driver_sql("SET LOCAL transaction_timeout='1500ms'")
+            conn.exec_driver_sql("SET LOCAL statement_timeout='1000ms'")
             conn.exec_driver_sql("SET LOCAL lock_timeout='100ms'")
             now: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
             result = maintain_one(conn, settings, now)
@@ -85,6 +86,7 @@ def maintain_diagnostics(settings: Settings) -> None:
                 "skipped_lock",
                 "cleanup_lag_seconds",
                 "over_cap_pairs",
+                "retry_sqlstate",
             )
         ):
             logger.info(json.dumps({"event": "simulation.diagnostic_maintenance", **result}))
@@ -95,6 +97,16 @@ def run() -> None:
     host_boot = boot_id()
     HEARTBEAT.unlink(missing_ok=True)
     next_heartbeat = HEARTBEAT.with_suffix(".tmp")
+    last_heartbeat = 0
+
+    def pulse_heartbeat(*, force: bool = False) -> None:
+        nonlocal last_heartbeat
+        now = monotonic_ns()
+        if force or now - last_heartbeat >= 1_000_000_000:
+            next_heartbeat.write_text(str(now))
+            next_heartbeat.replace(HEARTBEAT)
+            last_heartbeat = now
+
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
@@ -109,12 +121,14 @@ def run() -> None:
                         break
                     with engine.begin() as conn:
                         result = advance_one(
-                            conn, committed(conn, host_boot), settings.sim_task_batch
+                            conn,
+                            committed(conn, host_boot),
+                            settings.sim_task_batch,
+                            on_task_progress=pulse_heartbeat,
                         )
                     # Publish after the transaction ends, even if contention
                     # yielded the claim. Readers always see a complete value.
-                    next_heartbeat.write_text(str(monotonic_ns()))
-                    next_heartbeat.replace(HEARTBEAT)
+                    pulse_heartbeat(force=True)
                     if result is None:
                         break
                     world, credited, events = result

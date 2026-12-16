@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import Connection, RowMapping, text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.config import Settings
 from app.platform.security import row
@@ -11,6 +12,7 @@ from app.platform.security import row
 SERIES = "periodic:300000"
 PERIOD_MS = 300_000
 VERSION = 1
+RETRY_DELAY_SECONDS = 5
 
 
 class DiagnosticConflict(ValueError):
@@ -238,6 +240,18 @@ def maintain_one(conn: Connection, settings: Settings, now: datetime) -> dict[st
         block_series(conn, state.world_id, str(error))
         result["blocked_reason"] = str(error)
         return result
+    except DBAPIError as error:
+        sqlstate = getattr(error.orig, "sqlstate", None)
+        if error.connection_invalidated or sqlstate not in {"55P03", "57014"}:
+            raise
+        # The savepoint rolled back the batch. Keep the world claim long enough
+        # to commit a retry time without changing any history or checkpoints.
+        delay = RETRY_DELAY_SECONDS
+        result = {
+            "world_id": str(state.world_id),
+            "retry_sqlstate": sqlstate,
+            "retry_in_seconds": delay,
+        }
     conn.execute(
         text("""UPDATE simulation.diagnostic_series SET next_cleanup_at=:next
                 WHERE world_id=:world AND version=:version"""),

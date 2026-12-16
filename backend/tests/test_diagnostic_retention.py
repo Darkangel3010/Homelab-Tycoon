@@ -301,3 +301,63 @@ def test_checkpoint_conflict_blocks_only_reserved_series(clock_database):
         assert not events(conn, target)
         assert engine.advance_one(conn, reading(310), 32) == (target, 10_000_000, 1)
         assert not events(conn, target)
+
+
+@INTEGRATION
+@pytest.mark.parametrize(
+    ("timeout_setting", "sqlstate"),
+    [("lock_timeout", "55P03"), ("statement_timeout", "57014")],
+)
+def test_history_row_timeout_defers_only_that_world(clock_database, timeout_setting, sqlstate):
+    with clock_database.begin() as conn:
+        first, peer = sorted([world(conn), world(conn)])
+        while engine.advance_one(conn, reading(600), 32):
+            pass
+    now = BASE + timedelta(days=8)
+    settings = Settings(sim_diagnostic_maintenance_batch=1)
+    with clock_database.begin() as holder:
+        holder.execute(
+            text("""SELECT task_key FROM simulation.tasks
+                    WHERE world_id=:world AND due_ms=300000 FOR UPDATE"""),
+            dict(world=first),
+        )
+        with clock_database.begin() as cleaner:
+            cleaner.execute(
+                text("SELECT set_config(:setting, '100ms', true)"),
+                dict(setting=timeout_setting),
+            )
+            deferred = retention.maintain_one(cleaner, settings, now)
+            assert deferred["world_id"] == str(first)
+            assert deferred["retry_sqlstate"] == sqlstate
+            assert deferred["retry_in_seconds"] == 5
+            assert retention.checkpoint(cleaner, first).pruned_through_ms == 0
+            assert counts(cleaner, first) == (2, 1)
+            assert (
+                cleaner.scalar(text("SELECT compacted FROM simulation.diagnostic_retention_guard"))
+                is False
+            )
+
+        with clock_database.begin() as cleaner:
+            assert retention.checkpoint(cleaner, first).next_cleanup_at == now + timedelta(
+                seconds=5
+            )
+            result = retention.maintain_one(cleaner, settings, now + timedelta(seconds=1))
+            assert result["world_id"] == str(peer)
+            assert result["pruned"] == 1
+        with clock_database.begin() as cleaner:
+            result = retention.maintain_one(cleaner, settings, now + timedelta(seconds=2))
+            assert result["world_id"] == str(peer)
+            assert result["pruned"] == 1
+            assert counts(cleaner, first) == (2, 1)
+            assert counts(cleaner, peer) == (0, 1)
+
+    with clock_database.begin() as cleaner:
+        for second in (5, 6):
+            result = retention.maintain_one(cleaner, settings, now + timedelta(seconds=second))
+            assert result["world_id"] == str(first)
+            assert result["pruned"] == 1
+        assert counts(cleaner, first) == (0, 1)
+        assert retention.checkpoint(cleaner, first).pruned_through_ms == 600000
+        # The completed identity remains consumed after physical deletion.
+        engine.enqueue_sample(cleaner, first, "periodic:300000", 300000, 300000)
+        assert counts(cleaner, first) == (0, 1)
