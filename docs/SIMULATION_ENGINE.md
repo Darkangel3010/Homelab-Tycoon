@@ -127,8 +127,11 @@ time, events and outcomes remain server-authoritative. The selected-world
 panel renders committed clock snapshots in English and German.
 
 - `python -m app.simulation.worker --live` checks recent local processing loop
-  activity using a monotonic heartbeat. The limit is three poll intervals plus
-  five seconds.
+  activity using a monotonic heartbeat. The worker atomically replaces the
+  heartbeat after each completed dispatch transaction, including empty claims
+  and claims that yield on a task timeout. The limit is three poll intervals
+  plus five seconds. A process suspended during processing stops refreshing the
+  heartbeat and fails the probe when it expires. A graceful stop removes it.
 - `python -m app.simulation.worker --health` also checks PostgreSQL, the
   continuity sample, overdue ticks or runnable backlog, and quarantined
   occurrences. Active worlds fail progress health when continuity expires,

@@ -124,7 +124,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | ARC-007 | Component communication | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-008 | Data-driven catalogs | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (foundation) | RM-001 versioned data-only content-pack layout |
 | ARC-009 | Community content and modding | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (locale-pack foundation) | RM-001 locale manifests and validation |
-| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-003 scope | Publishers journal observations independently and acknowledge remote controls before projection. Worker claims skip conflicting world and clock row locks. [Evidence](PROGRESS.md#rm-003-remote-controls-and-world-isolation). |
+| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-003 scope | Publishers journal observations independently and acknowledge remote controls before projection. Worker claims skip conflicting world and clock row locks. The dispatch heartbeat advances between claims during PostgreSQL table contention and expires when the worker is suspended. [Worker liveness evidence](PROGRESS.md#rm-003-worker-liveness-remediation). |
 | ARC-011 | World isolation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | REV-013 preserves account and world-player IDs. Cross-world redemption and application decisions returned 404. |
 | ARC-012 | Authentication and optional SSO | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Local accounts and mailbox verification passed in Chromium. External identity providers remain later scope. |
 | ARC-013 | Authorization and delegation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Delegation and isolation passed. Grant withdrawal invalidates prior enrollment artifacts and tokens. Fresh readmission reuses the original player UUID. |
@@ -345,7 +345,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | RM-003 functional evidence was independently reviewed. PostgreSQL startup, connectivity, persistence, migrations and the six-image scan passed after the Kerberos patch. Hosted CI and owner acceptance are pending. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Worker liveness remediation verified locally. Diagnostic retention, independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-worker-liveness-remediation). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | All functional findings independently closed. PostgreSQL container security remediation verified locally. Targeted review, hosted CI and owner acceptance pending. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Remediation in progress | Worker liveness verified locally. Diagnostic retention is outstanding. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-worker-liveness-remediation). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |

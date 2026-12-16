@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Remediation in progress | Worker liveness and diagnostic retention findings require implementation and verification. |
+| RM-003 | Remediation in progress | [Worker liveness verified locally](#rm-003-worker-liveness-remediation). Diagnostic retention is outstanding. |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -688,4 +688,38 @@ empty database to revision `20261212_0009`. With
 the live proxy test because no frontend proxy was started. Ruff, Ruff format,
 mypy and Bandit passed. The reported worker-loop contention scenario, bounded
 diagnostic retention, security image scans and migration downgrade verification
-remain outstanding. RM-003 remains in remediation.
+remained outstanding at this checkpoint.
+
+## RM-003 worker liveness remediation
+
+The worker publishes its monotonic heartbeat atomically after each completed
+dispatch transaction. The per-claim refresh began in `8be985f`.
+Commit `ebe129e2f46fa49c98273510d0ee5df4a4791994` prevents probes from
+reading a partially written heartbeat and adds the process regression.
+
+- The regression ran with `SIM_POLL_SECONDS=0.1`, a 32-world dispatch batch
+  and the default two-second PostgreSQL statement timeout. It held a real
+  `SHARE` lock on `simulation.events` and observed the worker's blocked
+  insert in `pg_locks`. Against the original reviewed commit `de3d7b0`,
+  the test failed at `worker.live()` after the 5.3-second heartbeat window
+  elapsed, even though at least three claims had committed.
+- The fixed worker stayed live under the same lock. The recurring task had
+  zero events, zero failures and no completion or quarantine while blocked.
+  After release it produced exactly one event, one completed task and one
+  pending successor due at 300,000 simulated ms. Two further committed ticks
+  preserved these counts.
+- `SIGSTOP` left the worker process present and caused its heartbeat to
+  expire. `SIGCONT` restored liveness. Graceful termination exited with
+  status zero and removed the heartbeat.
+- The isolated `ht-rm003-worker-liveness` Compose project used a fresh
+  PostgreSQL volume, the patched PostgreSQL image and Valkey on alternate
+  loopback ports. Alembic upgraded the fresh database to `20261212_0009`.
+  The focused process test passed in 15.50 seconds. Ruff lint and formatting,
+  mypy, Bandit and Gitleaks passed.
+- With `HT_PLATFORM_INTEGRATION=1`, `python -B -m pytest -p no:cacheprovider
+  tests/test_worker_liveness.py tests/test_clock_contention.py
+  tests/test_simulation.py tests/test_technology.py` passed 35 tests in
+  78.38 seconds. The existing Starlette TestClient deprecation warning remains.
+
+Diagnostic retention, independent re-review, hosted CI and owner acceptance
+are pending.
