@@ -893,3 +893,30 @@ profile](SIMULATION_ENGINE.md#dev-026-capacity-measurements).
 
 Hosted CI and final owner acceptance remain pending. The next milestone is
 RM-004 after owner acceptance.
+
+## RM-003 hosted container build remediation
+
+PR #3 CI run 49889731779 failed the containers build. The pinned Valkey
+base digest uses Alpine 3.24.4 and its mutable v3.24 repositories. The
+runner's resolver found the installed BusyBox r31 but not the requested r32.
+A fresh repository query now offers BusyBox r34 and sqlite-libs 3.54.1-r1;
+the exact r32 and sqlite r0 pins affected the PostgreSQL, backend, worker
+and frontend builds too. Earlier successful local image layers do not prove
+that those packages remain in the current repository. The exact reason for
+any mirror timing difference during the hosted run was not established.
+
+The runtime package pins now select BusyBox 1.37.0-r34 and sqlite-libs
+3.54.1-r1. PostgreSQL retains krb5-libs 1.22.4-r0. Base image digests are
+unchanged. Alpine's repository does not guarantee permanent availability of
+old package revisions, so future clean builds may require another reviewed
+pin update or an immutable package archive.
+
+The isolated `ht-rm003-ci-fix` project built all six images with `--pull
+--no-cache`, reached healthy status, and completed the Alembic downgrade from
+0010 to 0001 and upgrade to head. Runtime package inspection confirmed the
+new pins and PostgreSQL's krb5 revision. A fresh Trivy database scan reported
+zero findings across all six images, including UNKNOWN severity. The real
+PostgreSQL and Valkey backend suite passed, and Chromium passed 3 tests after
+the backend suite seeded its required Acceptance world. A browser run started
+before that fixture existed had 2 passes and 1 timeout. Hosted CI and owner
+acceptance remain pending.
