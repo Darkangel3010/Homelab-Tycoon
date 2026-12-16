@@ -59,6 +59,7 @@ def run() -> None:
     settings = get_settings()
     host_boot = boot_id()
     HEARTBEAT.unlink(missing_ok=True)
+    next_heartbeat = HEARTBEAT.with_suffix(".tmp")
     stopped = Event()
     signal.signal(signal.SIGTERM, lambda *_: stopped.set())
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
@@ -74,7 +75,10 @@ def run() -> None:
                         result = advance_one(
                             conn, committed(conn, host_boot), settings.sim_task_batch
                         )
-                    HEARTBEAT.write_text(str(monotonic_ns()))
+                    # Publish after the transaction ends, even if contention
+                    # yielded the claim. Readers always see a complete value.
+                    next_heartbeat.write_text(str(monotonic_ns()))
+                    next_heartbeat.replace(HEARTBEAT)
                     if result is None:
                         break
                     world, credited, events = result
@@ -89,7 +93,6 @@ def run() -> None:
                                 }
                             )
                         )
-                HEARTBEAT.write_text(str(monotonic_ns()))
             except SQLAlchemyError as error:
                 logger.warning(
                     "simulation.processing_unavailable error_type=%s", type(error).__name__
@@ -99,6 +102,7 @@ def run() -> None:
         stopped.set()
         publisher.join()
         HEARTBEAT.unlink(missing_ok=True)
+        next_heartbeat.unlink(missing_ok=True)
         engine.dispose()
 
 
