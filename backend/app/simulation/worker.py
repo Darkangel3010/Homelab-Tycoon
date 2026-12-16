@@ -4,14 +4,15 @@ import json
 import logging
 import signal
 import sys
+from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
-from time import monotonic_ns
+from time import monotonic, monotonic_ns
 
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.db.session import engine, retryable_transaction
 from app.simulation.continuity import (
     SAMPLE_SECONDS,
@@ -22,6 +23,7 @@ from app.simulation.continuity import (
     register,
 )
 from app.simulation.engine import advance_one
+from app.simulation.retention import maintain_one
 
 HEARTBEAT = Path.home() / ".homelab-simulation-heartbeat"
 logger = logging.getLogger(__name__)
@@ -55,6 +57,39 @@ def publish_until_stop(stopped: Event, boot: str) -> None:
             stopped.wait(SAMPLE_SECONDS)
 
 
+def maintain_diagnostics(settings: Settings) -> None:
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("SET LOCAL transaction_timeout='1500ms'")
+            conn.exec_driver_sql("SET LOCAL lock_timeout='100ms'")
+            now: datetime = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+            result = maintain_one(conn, settings, now)
+    except SQLAlchemyError as error:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "simulation.diagnostic_maintenance_retry",
+                    "sqlstate": getattr(error.orig, "sqlstate", None)
+                    if isinstance(error, DBAPIError)
+                    else None,
+                }
+            )
+        )
+    else:
+        if any(
+            result.get(key)
+            for key in (
+                "pruned",
+                "classified",
+                "blocked_reason",
+                "skipped_lock",
+                "cleanup_lag_seconds",
+                "over_cap_pairs",
+            )
+        ):
+            logger.info(json.dumps({"event": "simulation.diagnostic_maintenance", **result}))
+
+
 def run() -> None:
     settings = get_settings()
     host_boot = boot_id()
@@ -65,6 +100,7 @@ def run() -> None:
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
     publisher = Thread(target=publish_until_stop, args=(stopped, host_boot))
     publisher.start()
+    next_maintenance = 0.0
     try:
         while not stopped.is_set():
             try:
@@ -97,6 +133,9 @@ def run() -> None:
                 logger.warning(
                     "simulation.processing_unavailable error_type=%s", type(error).__name__
                 )
+            if not stopped.is_set() and monotonic() >= next_maintenance:
+                maintain_diagnostics(settings)
+                next_maintenance = monotonic() + 1
             stopped.wait(settings.sim_poll_seconds)
     finally:
         stopped.set()
@@ -115,6 +154,12 @@ def progress_healthy(conn: Connection, reading: Reading, grace_us: int) -> bool:
             SELECT 1 FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id
             WHERE w.active AND NOT c.paused AND (
                 NOT :current OR c.next_tick_us<:cutoff OR EXISTS (
+                    SELECT 1 FROM simulation.diagnostic_series d
+                    WHERE d.world_id=c.world_id AND d.blocked_reason IS NOT NULL
+                ) OR NOT EXISTS (
+                    SELECT 1 FROM simulation.diagnostic_series d
+                    WHERE d.world_id=c.world_id AND d.version=1
+                ) OR EXISTS (
                     SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
                         AND t.completed_at IS NULL AND (t.quarantined_at IS NOT NULL OR
                             (t.due_ms<=c.elapsed_ms AND greatest(t.retry_at_us,
@@ -157,6 +202,27 @@ if __name__ == "__main__":
         if remaining:
             logger.error("simulation.publishers_still_registered")
         sys.exit(1 if remaining else 0)
+    if sys.argv[1:] == ["--diagnostic-status"]:
+        with engine.connect() as conn:
+            for status in conn.execute(
+                text("""
+                SELECT version, ready, blocked_reason, count(*) AS series,
+                    sum(pruned_through_ms / 300000)::bigint AS pruned_pairs,
+                    sum((completed_through_ms - pruned_through_ms) / 300000)::bigint
+                        AS completed_pairs_remaining
+                FROM simulation.diagnostic_series GROUP BY version, ready, blocked_reason
+            """)
+            ).mappings():
+                print(json.dumps(dict(status)))
+            missing = conn.scalar(
+                text("""
+                SELECT count(*) FROM simulation.clocks c
+                WHERE NOT EXISTS (SELECT 1 FROM simulation.diagnostic_series d
+                                  WHERE d.world_id=c.world_id AND d.version=1)
+            """)
+            )
+            print(json.dumps({"missing_checkpoints": missing}))
+        sys.exit(0)
     if sys.argv[1:] == ["--health"]:
         sys.exit(0 if healthy() else 1)
     if sys.argv[1:] == ["--live"]:

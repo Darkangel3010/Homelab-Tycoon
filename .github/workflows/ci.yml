@@ -67,7 +67,7 @@ jobs:
           docker compose stop worker
           docker compose exec -T backend python -m app.simulation.worker --drain
           docker compose exec -T backend alembic current |
-            grep -F '20261212_0009 (head)'
+            grep -F '20261216_0010 (head)'
           docker compose exec -T backend alembic downgrade 20261205_0001
           docker compose exec -T backend alembic current | grep -F '20261205_0001'
           docker compose exec -T backend alembic upgrade head

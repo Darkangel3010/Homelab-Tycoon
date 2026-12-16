@@ -7,7 +7,9 @@ from uuid import UUID
 from sqlalchemy import Connection, RowMapping, text
 from sqlalchemy.exc import DBAPIError
 
+from app.core.config import get_settings
 from app.platform.security import row
+from app.simulation import retention
 from app.simulation.continuity import Reading
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,36 @@ def enqueue_sample(
     conn.execute(
         text("SELECT id FROM worlds.worlds WHERE id=:world FOR NO KEY UPDATE"), dict(world=world)
     )
+    # The historical periodic keys are aliases for one reserved series.
+    prefix, _, suffix = key.partition(":")
+    if (
+        prefix == "periodic"
+        and suffix.isascii()
+        and suffix.isdecimal()
+        and (
+            key == retention.SERIES
+            or len(suffix) <= 19
+            and int(suffix) > 0
+            and int(suffix) % retention.PERIOD_MS == 0
+        )
+    ):
+        if repeat_ms != retention.PERIOD_MS or key != f"periodic:{due_ms}":
+            raise ValueError("Reserved diagnostic occurrence has a different recurrence")
+        state = retention.checkpoint(conn, world)
+        if due_ms <= state.completed_through_ms:
+            return
+        if key == retention.SERIES and row(
+            conn,
+            """SELECT 1 FROM simulation.tasks WHERE world_id=:world AND task_key=:key
+               AND due_ms=:due AND repeat_ms=:repeat AND series_key=:series""",
+            world=world,
+            key=key,
+            due=due_ms,
+            repeat=repeat_ms,
+            series=retention.SERIES,
+        ):
+            return
+        raise ValueError("Only the diagnostic scheduler can create a periodic occurrence")
     _enqueue(conn, world, key, due_ms, repeat_ms, key if repeat_ms is not None else None)
     operational = conn.execute(
         text("SELECT operational_us FROM simulation.continuity")
@@ -37,22 +69,40 @@ def enqueue_sample(
 
 
 def _enqueue(
-    conn: Connection, world: UUID, key: str, due_ms: int, repeat_ms: int | None, series: str | None
+    conn: Connection,
+    world: UUID,
+    key: str,
+    due_ms: int,
+    repeat_ms: int | None,
+    series: str | None,
+    diagnostic_version: int | None = None,
 ) -> None:
-    values = dict(world=world, key=key, due=due_ms, repeat=repeat_ms, series=series)
+    values = dict(
+        world=world,
+        key=key,
+        due=due_ms,
+        repeat=repeat_ms,
+        series=series,
+        diagnostic=diagnostic_version,
+    )
     conn.execute(
-        text("""INSERT INTO simulation.tasks (world_id,task_key,due_ms,kind,repeat_ms,series_key)
-                VALUES (:world,:key,:due,'sample',:repeat,:series) ON CONFLICT DO NOTHING"""),
+        text("""INSERT INTO simulation.tasks
+                    (world_id,task_key,due_ms,kind,repeat_ms,series_key,diagnostic_version)
+                VALUES (:world,:key,:due,'sample',:repeat,:series,:diagnostic)
+                ON CONFLICT DO NOTHING"""),
         values,
     )
     existing = row(
         conn,
         """SELECT 1 FROM simulation.tasks WHERE world_id=:world AND task_key=:key
              AND due_ms=:due AND repeat_ms IS NOT DISTINCT FROM CAST(:repeat AS bigint)
-             AND series_key IS NOT DISTINCT FROM CAST(:series AS text)""",
+             AND series_key IS NOT DISTINCT FROM CAST(:series AS text)
+             AND diagnostic_version IS NOT DISTINCT FROM CAST(:diagnostic AS smallint)""",
         **values,
     )
     if existing is None:
+        if diagnostic_version is not None:
+            raise retention.DiagnosticConflict("successor_identity_conflict")
         raise ValueError("Simulation task key already has a different deadline or recurrence")
 
 
@@ -131,7 +181,10 @@ def _complete(conn: Connection, clock: RowMapping, task: RowMapping, reading: Re
             due,
             task.repeat_ms,
             series,
+            task.diagnostic_version,
         )
+    if task.diagnostic_version is not None:
+        retention.record_completion(conn, task, get_settings().sim_diagnostic_max_pairs)
 
 
 def _record_failure(
@@ -150,6 +203,11 @@ def _record_failure(
             key=task.task_key,
         ),
     )
+    if quarantine and task.diagnostic_version is not None:
+        retention.block_series(conn, world, "quarantined_occurrence")
+        logger.error(
+            "simulation.diagnostic_blocked world_id=%s reason=quarantined_occurrence", world
+        )
     logger.warning(
         "simulation.task_failure world_id=%s attempt=%s quarantined=%s error_type=%s",
         world,
@@ -170,8 +228,7 @@ def advance_one(
         """SELECT c.world_id FROM worlds.worlds w JOIN simulation.clocks c ON c.world_id=w.id
             WHERE w.active AND NOT c.paused AND c.operational_us<=:operational
                 AND (c.next_tick_us<=:operational OR EXISTS (
-                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
-                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    SELECT 1 FROM simulation.dispatchable_tasks t WHERE t.world_id=c.world_id
                     AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
                 )) ORDER BY c.last_dispatched,c.next_tick_us,c.world_id
             LIMIT 1 FOR NO KEY UPDATE OF w,c SKIP LOCKED""",
@@ -184,8 +241,7 @@ def advance_one(
         """SELECT c.* FROM simulation.clocks c JOIN worlds.worlds w ON w.id=c.world_id
             WHERE c.world_id=:world AND w.active AND NOT c.paused AND c.operational_us<=:operational
                 AND (c.next_tick_us<=:operational OR EXISTS (
-                    SELECT 1 FROM simulation.tasks t WHERE t.world_id=c.world_id
-                    AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+                    SELECT 1 FROM simulation.dispatchable_tasks t WHERE t.world_id=c.world_id
                     AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
                 ))""",
         world=candidate.world_id,
@@ -200,8 +256,8 @@ def advance_one(
     for _ in range(task_limit):
         task = row(
             conn,
-            """SELECT t.* FROM simulation.tasks t JOIN simulation.clocks c USING (world_id)
-                WHERE t.world_id=:world AND t.completed_at IS NULL AND t.quarantined_at IS NULL
+            """SELECT t.* FROM simulation.dispatchable_tasks t
+                JOIN simulation.clocks c USING (world_id) WHERE t.world_id=:world
                     AND t.due_ms<=c.elapsed_ms AND t.retry_at_us<=:operational
                 ORDER BY due_ms,task_key LIMIT 1""",
             world=clock.world_id,
@@ -212,6 +268,12 @@ def advance_one(
         try:
             with conn.begin_nested():
                 _complete(conn, clock, task, reading)
+        except retention.DiagnosticConflict as error:
+            retention.block_series(conn, clock.world_id, str(error))
+            logger.error(
+                "simulation.diagnostic_blocked world_id=%s reason=%s", clock.world_id, error
+            )
+            break
         except Exception as error:
             if isinstance(error, DBAPIError):
                 state = getattr(error.orig, "sqlstate", "") or ""

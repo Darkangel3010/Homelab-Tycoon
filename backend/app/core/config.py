@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     sim_poll_seconds: float = Field(default=1, ge=0.1, le=30)
     sim_world_batch: int = Field(default=32, ge=1, le=256)
     sim_task_batch: int = Field(default=32, ge=1, le=256)
+    sim_diagnostic_retention_days: int = Field(default=7, ge=1, le=365)
+    sim_diagnostic_max_pairs: int = Field(default=4096, ge=1, le=100_000)
+    sim_diagnostic_maintenance_batch: int = Field(default=256, ge=1, le=256)
     smtp_host: str = ""
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_starttls: bool = True
