@@ -112,7 +112,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | SIM-045 | Performance and aggregation [MVP/Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-046 | Reproducibility [MVP] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-047 | World simulation profiles [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
-| SIM-048 | Historical data and retention [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
+| SIM-048 | Historical data and retention [Core] | [SIMULATION.md](SIMULATION.md) | Diagnostic foundation verified locally for RM-003 | Built-in diagnostic history expires under a bounded retention policy. Gameplay history and future time-series aggregation are outside this policy. [Evidence](PROGRESS.md#rm-003-diagnostic-retention). |
 | SIM-049 | World administration [Core] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | SIM-050 | Sandbox worlds [Later] | [SIMULATION.md](SIMULATION.md) | Planned / scope per MVP | — |
 | ARC-001 | Modular monolith and simulation workers | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (foundation) | RM-001: backend module boundary and API process |
@@ -328,7 +328,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-010 | Data-driven balancing | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-011 | Test strategy | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | 23 Pytest, 3 Vitest and 3 live Chromium tests passed against the milestone environment. |
 | DEV-012 | Reproducible simulation tests | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-013 | Database migrations | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally through RM-003 scope | Revision 0004 preserves legacy identities and grants. Revisions 0005–0009 cover simulation and clock history. The 0009-to-0001-to-head round trip and journal downgrade guard were verified locally. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
+| DEV-013 | Database migrations | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally through RM-003 scope | Revision 0004 preserves legacy identities and grants. Revisions 0005–0009 cover simulation and clock history. Revision 0010 adds bounded diagnostic backfill. The full migration round trip succeeded before compaction, and the downgrade guard rejected rollback after pruning. [Evidence](PROGRESS.md#rm-003-diagnostic-retention). |
 | DEV-014 | Development worlds | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-015 | Security by design | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Verified proxy trust, CSRF, revocation, invitation concurrency, recovery eligibility and dependency failure paths. |
 | DEV-016 | Supply chain security | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally through RM-003 scope | RM-002 dependency and security checks passed. RM-003 pinned the patched PostgreSQL Kerberos package. The fresh scan reported zero findings on all six images, including zero UNKNOWN. [Evidence](PROGRESS.md#rm-003-postgresql-container-security-closure). |
@@ -341,11 +341,11 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-023 | Documentation structure | [DEVELOPMENT.md](DEVELOPMENT.md) | Implemented (RM-001) | README, CONTRIBUTING, SECURITY, CHANGELOG |
 | DEV-024 | Architecture decision records | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-025 | Feature flags | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
+| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Diagnostic retention profiled locally for RM-003 | PostgreSQL measurements cover live history, WAL and dispatch latency. The 1,000-world capacity figures are extrapolations. [Evidence](PROGRESS.md#rm-003-diagnostic-retention). |
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Worker liveness remediation verified locally. Diagnostic retention, independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-worker-liveness-remediation). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Worker liveness remediation verified locally. Diagnostic retention verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-diagnostic-retention). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Remediation in progress | Worker liveness verified locally. Diagnostic retention is outstanding. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-worker-liveness-remediation). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | Worker liveness and diagnostic retention verified locally. Hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-diagnostic-retention). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |

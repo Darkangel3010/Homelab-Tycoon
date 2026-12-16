@@ -220,3 +220,150 @@ before upgrading or downgrading. This revision preserves pending coverage,
 the applied watermark, world clocks and audit history in both directions.
 Downgrading to 0008 removes the remote-control handshake. Keep remote clock
 controls disabled on that version until upgrading again.
+
+## Diagnostic history
+
+The RM-003 sampler produces a neutral diagnostic event every 300 simulated
+seconds in each active, unpaused world regardless of connected players.
+Only the built-in version 1 series, `periodic:300000`, is eligible for
+retention. The world creation trigger and successor scheduler explicitly mark
+its tasks. Events inherit classification through their task foreign key.
+Other task series, unclassified records, gameplay history and application
+audit entries keep their existing storage and identity rules.
+
+| Worker setting | Default | Accepted values |
+|---|---:|---|
+| `SIM_DIAGNOSTIC_RETENTION_DAYS` | 7 real days | 1–365 |
+| `SIM_DIAGNOSTIC_MAX_PAIRS` | 4,096 completed task/event pairs per world | 1–100,000 |
+| `SIM_DIAGNOSTIC_MAINTENANCE_BATCH` | 256 pairs per transaction | 1–256 |
+
+The count cap applies when an occurrence completes. At the cap, the oldest
+completed pair leaves in the same transaction. Use identical settings on
+all workers and restart them together after changing settings. When a lower
+cap exposes excess history, subsequent dispatch applies one-in/one-out
+compaction and the maintenance sweep removes the excess in bounded batches.
+Raising a limit preserves records still present. Real-time expiry removes
+a consecutive prefix with completion timestamps strictly older than the UTC
+cutoff. A paused or inactive world still ages. A wall clock correction can
+change the age cutoff. The count cap is independent of wall time.
+
+### Replay and audit
+
+One `simulation.diagnostic_series` row per world and series version records
+the contiguous completed and pruned deadlines. Each step is 300,000 simulated
+milliseconds, so counts are derived from those positions. Replays of the
+reserved historical identity at or below the completed checkpoint are
+idempotent. Conflicting deadlines, identities or recurrence parameters are
+rejected. The original seed algorithm and task keys still determine sample
+values from the same world, seed and configuration inputs. Old event UUIDs,
+observation timestamps and individual diagnostic values expire under the
+approved policy. Reproducing past samples across seed changes requires the
+historical inputs.
+
+Each dispatch savepoint commits the diagnostic event, task completion,
+checkpoint, next occurrence and any count-based prune together. PostgreSQL's
+existing world/series/deadline index orders bounded history scans. The
+cascading event foreign key deletes the matching event with the completed
+task. Pending, running and quarantined tasks remain outside pruning.
+Cleanup never changes gameplay or application audit tables. The completed
+and pruned deadlines provide a durable aggregate record, and maintenance
+reports batch counts in structured logs.
+
+### Maintenance and operator follow-up
+
+The worker checks for due maintenance at most once per second between
+dispatch batches. It claims the world and clock in the same lock order as
+dispatch, using skip-locked row locks. It performs one bounded transaction
+at a time, with a 100 ms lock timeout and 1.5 s transaction timeout. A completed
+sweep revisits the world after 60 seconds. Backfill, expiry lag and excess
+counts are rescheduled after one second while work remains. Actual expiry
+may trail these intervals when many worlds or lock conflicts compete for
+maintenance. The dispatch count cap continues bounding new history.
+
+`simulation.diagnostic_maintenance` logs include classification and prune
+counts, an over-cap count, oldest eligible expiry lag in seconds, and a
+skipped-lock indicator when an earlier candidate could not be claimed. Under
+concurrent workers that indicator also covers an intervening claim.
+`simulation.diagnostic_maintenance_retry` reports transaction failures and
+SQLSTATE where available. Sequence or identity conflicts and quarantine
+produce a blocked reason and world ID. Active worlds with a durable block or
+missing checkpoint fail progress health. Local worker liveness continues
+to track dispatch activity.
+
+```sh
+docker compose exec -T worker python -m app.simulation.worker --diagnostic-status
+```
+
+The status command groups completed counts, pruned counts and blocked
+reasons, and reports missing checkpoints. For a blocked world, use the
+worker log's world ID to inspect `simulation.diagnostic_series` and its
+schedule under a verified backup. A gap or ambiguous identity requires
+reconciliation of the original evidence before re-enabling compaction.
+The worker neither guesses a completion nor silently clears quarantine.
+The affected diagnostic series stops dispatch and compaction while blocked.
+Unrelated work remains eligible.
+
+### Migration and rollback
+
+Revision `20261216_0010` adds the marker, checkpoint table, maintenance
+index, dispatch view and a global compaction latch. It seeds one checkpoint
+per existing world and leaves task and event history in place. Stop old
+workers before upgrading. New workers backfill legacy history in bounded
+per-world transactions. They preserve original keys and event IDs, verify
+the consecutive completed prefix and associated events, and require exactly
+one valid pending successor. The reserved series waits for a verified
+checkpoint while its world clock and unrelated tasks can progress.
+Compaction starts after backfill validates the pending successor.
+
+With writers stopped, downgrade to 0009 is supported while the compaction
+latch is clear. The first prune sets the latch in the same transaction as
+deletion. The latch survives deletion of a world, and Alembic refuses to drop
+the checkpoints after compaction. Restore a verified pre-compaction backup
+to move to a revision without the replay fences.
+
+### DEV-026 capacity measurements
+
+The PostgreSQL 17 profiling project ran separately from acceptance traffic.
+Each trial seeded 32 active worlds with no players, 4,096 completed pairs
+per world and one scheduled successor. One worker advanced 300 operational
+seconds with a 300-second tick and a 32-task limit. Measurements include
+transaction commit. PostgreSQL WAL bytes come from the insert LSN delta.
+Relation bytes include the task and event tables and their indexes. The
+100,000-pair comparison uses the same checkpoints and performs no pruning
+during the trial.
+
+| Speed | Samples | Dispatch claims | p95 claim ms, cap / comparison | WAL MB, cap / comparison | Live pairs after, cap / comparison |
+|---:|---:|---:|---:|---:|---:|
+| 1× | 32 | 32 | 13.3 / 10.4 | 0.097 / 0.073 | 131,072 / 131,104 |
+| 10× | 320 | 32 | 46.2 / 96.5 | 0.660 / 0.579 | 131,072 / 131,392 |
+| 100× | 3,200 | 128 | 460.6 / 182.3 | 6.385 / 5.731 | 131,072 / 134,272 |
+
+These are single local trials for each setting. The p95 varies with local
+load, and the 10× comparison had a high tail despite a lower median.
+`EXPLAIN (ANALYZE, BUFFERS)` used the existing world/series/deadline index
+for a 256-task history scan. A separate sustained run processed four 100×
+bursts totaling 12,800 occurrences with ordinary vacuum between bursts.
+Every burst ended with exactly 131,072 live pairs and 32 checkpoints.
+Measured p95 claim latency ranged from 123 to 260 ms, and one worker
+processed 203–281 occurrences per second. Table and index allocation grew
+from 103.1 to 110.9 MB over the four bursts. WAL totaled 25.8 MB, including
+6.27–6.84 MB per burst. Live counts are bounded. Physical disk usage depends
+on vacuum, tuple churn, WAL configuration and workload.
+
+The following figures are **extrapolations**, based on about 787 bytes per
+pair at the start of the full-cap profile. They cover diagnostics and indexes
+only. They assume an active world operates 24 hours per day and that expiry
+runs on schedule. A 100× world can fill the count cap in about 3.4 hours.
+
+| Speed | Occurrences/day at 1,000 worlds | Estimated retained MB at 1 world | At 100 worlds | At 1,000 worlds |
+|---:|---:|---:|---:|---:|
+| 1× | 288,000 | 1.59 | 159 | 1,587 |
+| 10× | 2,880,000 | 3.22 | 322 | 3,224 |
+| 100× | 28,800,000 | 3.22 | 322 | 3,224 |
+
+At 1,000 worlds running at 100×, intake would average about 333 occurrences
+per second. The measured single-worker sustained run remained below that
+rate. The profiled rate is therefore insufficient to establish capacity at
+that scale. Deployment sizing requires multi-worker and long-duration
+vacuum testing. Operational database sizing must also budget separately for
+WAL, backups, protected records, pending work and schedule catch-up.

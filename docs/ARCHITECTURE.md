@@ -173,6 +173,12 @@ RM-003 records per-session monotonic evidence in PostgreSQL before reconciling t
 
 Initially one worker can handle multiple responsibilities. Split by measured workload later. Use durable tasks, bounded processing batches, idempotent handlers and explicit ownership of world updates. Coordinate workers so the same scheduled transition is not applied concurrently; avoid uncontrolled overlapping ticks. Detailed execution and locking design remains open.
 
+The RM-003 diagnostic sampler uses one completion checkpoint per world and
+series version. Dispatch and maintenance use the same world and clock locks.
+Bounded maintenance runs in the simulation worker in a separate transaction.
+Only explicitly classified diagnostic records expire under this policy.
+See [diagnostic history](SIMULATION_ENGINE.md#diagnostic-history).
+
 ### ARC-011 — World isolation
 
 Every world has a stable world ID and separate simulation state, clocks, economy, companies, catalogs/configuration and rankings as appropriate. Accounts and permitted cross-world profile achievements may be shared within an installation. Main, speed and sandbox worlds do not exchange money or equipment during ordinary gameplay. Only the future controlled migration exception in ARC-051 may move eligible assets between compatible worlds; sandbox/speed wealth must never enter the main economy. Initially use one database instance with strict world-scoped queries and constraints; support separate deployments later. No mandatory account federation across independent self-hosted installations.

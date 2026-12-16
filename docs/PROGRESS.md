@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Remediation in progress | [Worker liveness verified locally](#rm-003-worker-liveness-remediation). Diagnostic retention is outstanding. |
+| RM-003 | Independent re-review pending | [Worker liveness](#rm-003-worker-liveness-remediation) and [diagnostic retention](#rm-003-diagnostic-retention) verified locally. |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -723,3 +723,58 @@ reading a partially written heartbeat and adds the process regression.
 
 Diagnostic retention, independent re-review, hosted CI and owner acceptance
 are pending.
+
+## RM-003 diagnostic retention
+
+Owner-approved Option A is implemented in
+`732158c3e91397689e02610cccdf84eac6047de1`. The built-in diagnostic
+series has a durable per-world completion and pruning checkpoint.
+Configured defaults are seven real days, 4,096 completed pairs per world,
+and 256 pairs per maintenance transaction. The additive 0010 migration
+leaves existing history in place for bounded backfill. The migration
+rejects downgrade after the first prune, including if the compacted world
+has since been deleted. Gaps, quarantine and ambiguous records block
+the series with a persistent reason and operator diagnostics.
+
+- In the isolated `ht-rm003-diagnostic` project, all six services passed
+  their health checks. The final backend and worker images were rebuilt.
+  The project reused the reviewed PostgreSQL, Valkey, frontend and Mailpit
+  images. PostgreSQL reported `krb5-libs-1.22.4-r0`.
+- With the worker stopped and its publisher drained, Alembic downgraded
+  from `20261216_0010` to `20261205_0001` and upgraded back to head.
+  Real PostgreSQL regression cases exercised bounded legacy classification,
+  protected history, expiry boundaries, changing the cap, worker contention,
+  exactly-once completion and successor creation, rollback of partially
+  completed work, replay after pruning and downgrade refusal.
+- With `HT_PLATFORM_INTEGRATION=1` and
+  `HT_PROXY_PROJECT=ht-rm003-diagnostic`, `pytest tests` passed **71 tests
+  in 108.41 seconds**, including the live proxy and worker liveness
+  regressions. Playwright passed three Chromium tests in 14.9 seconds and
+  Vitest passed three tests. The Starlette TestClient deprecation warning
+  remains tracked.
+- Ruff lint and formatting, mypy, Bandit, locale validation, Hadolint and
+  Compose configuration passed. Optional yamllint emitted the same
+  diagnostics as the reviewed baseline. Python and npm dependency audits
+  reported no known vulnerabilities. Trivy 0.77.0 scanned the six final
+  images after refreshing its vulnerability database and reported zero
+  findings, including zero UNKNOWN. The existing security gate ran without
+  advisory exclusions.
+- The separate PostgreSQL profile used 32 worlds and compared capped dispatch
+  at 1×, 10× and 100× to dispatch that performed no pruning during the trial.
+  Four additional 100× bursts completed 12,800 occurrences with 131,072
+  live pairs and 32 checkpoints throughout. The sustained run wrote
+  25.8 MB of WAL and task/event relation allocation grew from 103.1 to
+  110.9 MB despite ordinary vacuum between bursts. The 1,000-world storage
+  and intake figures are extrapolations. [Profile and limits](SIMULATION_ENGINE.md#dev-026-capacity-measurements)
+
+- A running Compose worker reduced a paused synthetic world's cap from
+  seven existing pairs to two using a maintenance batch size of two.
+  Three committed batches pruned 2, 2 and 1 pairs with the over-cap count
+  falling from 3 to 1 to 0. After worker restart, PostgreSQL still reported
+  completed through 2,100,000 ms, pruned through 1,500,000 ms, two diagnostic
+  events and one pending successor. The first probe attempt used the host
+  database address inside the containers and failed to connect. Retrying
+  with the Compose service address completed the check.
+
+Independent re-review, hosted CI and owner acceptance remain pending.
+RM-004 remains planned after those gates.
