@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Independent re-review pending | [Worker liveness](#rm-003-worker-liveness-remediation) and [diagnostic retention](#rm-003-diagnostic-retention) verified locally. |
+| RM-003 | Independent re-review pending | [Cleanup fairness and long-claim liveness](#rm-003-cleanup-fairness-and-long-claim-liveness) verified locally. |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -778,3 +778,51 @@ the series with a persistent reason and operator diagnostics.
 
 Independent re-review, hosted CI and owner acceptance remain pending.
 RM-004 remains planned after those gates.
+
+## RM-003 cleanup fairness and long-claim liveness
+
+The targeted review of `6a857fc7c1055ea7bc2f767f086926a037495652`
+found that a timeout during cleanup could repeatedly select the same world,
+and that a claim could make local progress after its heartbeat expired.
+Implementation commit `8d42aff008e6186678f8a66c31373a73302ccfe4` addresses
+both findings. The two regression scenarios reproduced the review failures
+on an untouched copy of the reviewed commit.
+
+- **Cleanup fairness.** A lock on the oldest world's completed task caused
+  PostgreSQL `55P03` on the reviewed commit. The fixed path rolls back the
+  savepoint and commits only a five-second retry deferral. It also handles
+  `57014` statement cancellation. The regression verifies that the peer
+  committed two one-pair prunes before release, while the locked world's
+  completed count, pending successor and pruning checkpoint held steady.
+  After release and deferral expiry, the first world pruned both pairs and
+  still rejected replay of the consumed occurrence.
+- **Long-claim liveness.** PostgreSQL delayed each of 32 inserts by 350 ms.
+  The reviewed worker's heartbeat expired during the claim. The fixed
+  worker refreshed after successful savepoints and stayed live beyond the
+  original eight-second window. PostgreSQL exposed zero events until commit.
+  Suspending the same process mid-claim expired the heartbeat. Resumption
+  committed exactly 32 distinct events and 32 completions, with no duplicates
+  after two further ticks. The original SHARE-lock and stopped-worker
+  regression also passed.
+- **Isolated Compose.** `ht-rm003-fairness` used alternate PostgreSQL and
+  Valkey ports, its own volume and a separate proxy subnet. All six services
+  were healthy. Alembic downgraded from `20261216_0010` to `20261205_0001`
+  and upgraded back to head before compaction. PostgreSQL reported
+  `krb5-libs-1.22.4-r0`.
+- **Security and quality.** Trivy scanned all six selected images and found
+  zero vulnerabilities, including zero UNKNOWN. Python and npm dependency
+  audits found zero known vulnerabilities. Ruff lint and formatting, mypy,
+  Bandit, locale validation and Compose configuration passed.
+- **Regression suite.** With `HT_PLATFORM_INTEGRATION=1` and
+  `HT_PROXY_PROJECT=ht-rm003-fairness`, `pytest tests` passed **74 tests in
+  112.59 seconds**, including the live proxy, legacy retention, replay and
+  downgrade protection. Playwright passed three Chromium tests in 5.6 seconds
+  and Vitest passed three tests. The Starlette TestClient deprecation warning
+  remains tracked.
+- **DEV-026.** The new PostgreSQL scenarios verify cleanup progress under
+  contention and local liveness during a long transaction. They do not
+  add a throughput measurement. The 1,000-world estimate and the need
+  for longer multi-worker capacity profiling remain documented.
+  [Existing profile and limits](SIMULATION_ENGINE.md#dev-026-capacity-measurements)
+
+Independent re-review, hosted CI and owner acceptance remain pending.

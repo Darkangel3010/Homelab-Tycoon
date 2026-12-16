@@ -126,12 +126,15 @@ cookie and CSRF header. Clients can request configuration updates. Elapsed
 time, events and outcomes remain server-authoritative. The selected-world
 panel renders committed clock snapshots in English and German.
 
-- `python -m app.simulation.worker --live` checks recent local processing loop
-  activity using a monotonic heartbeat. The worker atomically replaces the
-  heartbeat after each completed dispatch transaction, including empty claims
-  and claims that yield on a task timeout. The limit is three poll intervals
-  plus five seconds. A process suspended during processing stops refreshing the
-  heartbeat and fails the probe when it expires. A graceful stop removes it.
+- `python -m app.simulation.worker --live` checks recent local processing
+  activity using a monotonic heartbeat. The worker atomically replaces
+  the heartbeat after a dispatch transaction ends, including empty claims
+  and claims that yield on a task timeout. During a long claim it may
+  refresh once per second after a task savepoint succeeds. This reports local
+  work while the changes still await the outer commit. The limit is three poll
+  intervals plus five seconds. A process suspended during processing stops
+  refreshing the heartbeat and fails the probe when it expires. A graceful
+  stop removes it.
 - `python -m app.simulation.worker --health` also checks PostgreSQL, the
   continuity sample, overdue ticks or runnable backlog, and quarantined
   occurrences. Active worlds fail progress health when continuity expires,
@@ -274,18 +277,25 @@ reports batch counts in structured logs.
 The worker checks for due maintenance at most once per second between
 dispatch batches. It claims the world and clock in the same lock order as
 dispatch, using skip-locked row locks. It performs one bounded transaction
-at a time, with a 100 ms lock timeout and 1.5 s transaction timeout. A completed
-sweep revisits the world after 60 seconds. Backfill, expiry lag and excess
-counts are rescheduled after one second while work remains. Actual expiry
-may trail these intervals when many worlds or lock conflicts compete for
-maintenance. The dispatch count cap continues bounding new history.
+at a time, with a 100 ms lock timeout, 1 s statement timeout and 1.5 s
+transaction timeout. A completed sweep revisits the world after 60 seconds.
+Backfill, expiry lag and excess counts are rescheduled after one second
+while work remains. If PostgreSQL cancels a batch statement or a history row
+lock times out, the savepoint rolls back all batch changes. The worker keeps
+the world claim long enough to move its cleanup time five seconds forward.
+Other due worlds can prune while that lock is still held. The next eligible
+attempt resumes from the committed checkpoint. Actual expiry may trail these
+intervals when many worlds or lock conflicts compete for maintenance.
+The dispatch count cap continues bounding new history.
 
 `simulation.diagnostic_maintenance` logs include classification and prune
 counts, an over-cap count, oldest eligible expiry lag in seconds, and a
 skipped-lock indicator when an earlier candidate could not be claimed. Under
-concurrent workers that indicator also covers an intervening claim.
+concurrent workers that indicator also covers an intervening claim. A
+deferred batch includes the world ID, `retry_sqlstate` and `retry_in_seconds`.
 `simulation.diagnostic_maintenance_retry` reports transaction failures and
-SQLSTATE where available. Sequence or identity conflicts and quarantine
+SQLSTATE where available. A lost connection or full transaction timeout
+cannot commit a deferral and is logged through that path. Sequence or identity conflicts and quarantine
 produce a blocked reason and world ID. Active worlds with a durable block or
 missing checkpoint fail progress health. Local worker liveness continues
 to track dispatch activity.
@@ -367,3 +377,9 @@ rate. The profiled rate is therefore insufficient to establish capacity at
 that scale. Deployment sizing requires multi-worker and long-duration
 vacuum testing. Operational database sizing must also budget separately for
 WAL, backups, protected records, pending work and schedule catch-up.
+
+The contention follow-up kept the existing capacity profile as its
+measurement baseline. PostgreSQL regressions verify that maintenance of a
+peer world continues during a history row lock and that a slow 32-task claim
+can report liveness through successful savepoints. These regressions test
+isolation and responsiveness and do not establish deployment throughput.
