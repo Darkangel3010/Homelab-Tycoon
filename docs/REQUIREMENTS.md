@@ -124,7 +124,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | ARC-007 | Component communication | [ARCHITECTURE.md](ARCHITECTURE.md) | Planned / scope per MVP | — |
 | ARC-008 | Data-driven catalogs | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (foundation) | RM-001 versioned data-only content-pack layout |
 | ARC-009 | Community content and modding | [ARCHITECTURE.md](ARCHITECTURE.md) | Implemented (locale-pack foundation) | RM-001 locale manifests and validation |
-| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-003 scope | Dispatch liveness advances after successful savepoints during long claims and expires when the worker is suspended. Maintenance defers a history lock while other worlds continue pruning. [Evidence](PROGRESS.md#rm-003-cleanup-fairness-and-long-claim-liveness). |
+| ARC-010 | Worker responsibilities | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-003 scope | Workers refresh liveness on dispatch progress. Diagnostic maintenance commits eligibility before cleanup so a lost transaction cannot monopolize the queue. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
 | ARC-011 | World isolation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | REV-013 preserves account and world-player IDs. Cross-world redemption and application decisions returned 404. |
 | ARC-012 | Authentication and optional SSO | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Local accounts and mailbox verification passed in Chromium. External identity providers remain later scope. |
 | ARC-013 | Authorization and delegation | [ARCHITECTURE.md](ARCHITECTURE.md) | Verified locally for RM-002 scope | Delegation and isolation passed. Grant withdrawal invalidates prior enrollment artifacts and tokens. Fresh readmission reuses the original player UUID. |
@@ -341,11 +341,11 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | DEV-023 | Documentation structure | [DEVELOPMENT.md](DEVELOPMENT.md) | Implemented (RM-001) | README, CONTRIBUTING, SECURITY, CHANGELOG |
 | DEV-024 | Architecture decision records | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-025 | Feature flags | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
-| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Diagnostic retention profiled locally for RM-003 | PostgreSQL measurements cover live history, WAL and dispatch latency. A peer pruned while the oldest world held a history lock. The 1,000-world figures remain extrapolations. [Evidence](PROGRESS.md#rm-003-cleanup-fairness-and-long-claim-liveness). |
+| DEV-026 | Performance and scaling | [DEVELOPMENT.md](DEVELOPMENT.md) | Diagnostic retention profiled locally for RM-003 | A peer completed pruning while repeated full transaction timeouts affected the oldest world. Existing WAL, latency and storage measurements remain a baseline. The 1,000-world figures are extrapolations. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
 | DEV-027 | Open source and community | [DEVELOPMENT.md](DEVELOPMENT.md) | Planned / scope per MVP | — |
 | DEV-028 | Local development | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified for RM-001 scope | Fresh Python 3.13 environment and npm lock install succeeded. Compose became healthy. |
 | DEV-029 | Codex session management | [DEVELOPMENT.md](DEVELOPMENT.md) | Verified locally for RM-002 scope | Local evidence, implementation and known debt in [PROGRESS.md](PROGRESS.md). |
-| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | The final-review maintenance and liveness regressions passed locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-fairness-and-long-claim-liveness). |
+| DEV-030 | Milestone acceptance gate | [DEVELOPMENT.md](DEVELOPMENT.md) | RM-003 local remediation evidence recorded | Repeated cleanup timeout and connection-loss remediation verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
 | MVP-001 | Complete gameplay loop | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-002 | Technical foundation | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | MVP-003 | Worlds | [MVP.md](MVP.md) | Verified locally for RM-002 scope | REV-013 adds independent world policies, including closed enrollment with continued existing player access. |
@@ -378,7 +378,7 @@ Baseline v1.0. All 392 primary decision IDs are listed. Subsections remain part 
 | MVP-030 | Definition of Playable | [MVP.md](MVP.md) | Planned / scope per MVP | — |
 | RM-001 | Project Bootstrap | [ROADMAP.md](ROADMAP.md) | Accepted on 2026-12-06 | PR #1 merged at `8350b38c47dd4a054279db83c3061d567596b82c`. All four hosted CI jobs passed. [Evidence and remaining technical debt](PROGRESS.md). |
 | RM-002 | Core Platform | [ROADMAP.md](ROADMAP.md) | Accepted and merged | [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) passed hosted CI and merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0` after owner acceptance. |
-| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | The two final-review findings are remediated and verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-fairness-and-long-claim-liveness). |
+| RM-003 | Simulation Engine | [ROADMAP.md](ROADMAP.md) | Independent re-review pending | The remaining cleanup scheduling finding is remediated and verified locally. Independent re-review, hosted CI and owner acceptance remain pending. [Evidence](PROGRESS.md#rm-003-cleanup-reservations-after-transaction-loss). |
 | RM-004 | Hardware & Technology Catalog | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-005 | Economy Foundation | [ROADMAP.md](ROADMAP.md) | Planned | — |
 | RM-006 | Marketplace & Logistics | [ROADMAP.md](ROADMAP.md) | Planned | — |

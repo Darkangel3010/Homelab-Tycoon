@@ -9,7 +9,7 @@ Baseline v1.0 — RM-003 handoff.
 |---|---|---|
 | RM-001 | Accepted | PR #1 and merge `8350b38c47dd4a054279db83c3061d567596b82c`. |
 | RM-002 | Accepted and merged | Owner accepted. Hosted CI passed. [PR #2](https://github.com/Darkangel3010/Homelab-Tycoon/pull/2) merged on 2026-12-06 at `40739b26295ed968359fbcf6448c21f334f494a0`. |
-| RM-003 | Independent re-review pending | [Cleanup fairness and long-claim liveness](#rm-003-cleanup-fairness-and-long-claim-liveness) verified locally. |
+| RM-003 | Independent re-review pending | [Cleanup reservations after transaction loss](#rm-003-cleanup-reservations-after-transaction-loss) verified locally. |
 | RM-004 | Planned | — |
 | RM-005 | Planned | — |
 | RM-006 | Planned | — |
@@ -824,5 +824,53 @@ on an untouched copy of the reviewed commit.
   add a throughput measurement. The 1,000-world estimate and the need
   for longer multi-worker capacity profiling remain documented.
   [Existing profile and limits](SIMULATION_ENGINE.md#dev-026-capacity-measurements)
+
+Independent re-review, hosted CI and owner acceptance remain pending.
+
+## RM-003 cleanup reservations after transaction loss
+
+The re-review of `4836b617ba68ea975fb08c6d75627939417d19e5` closed the
+row-lock, statement-timeout and worker-liveness findings and reproduced
+starvation when the entire cleanup transaction expired. Implementation
+commit `472c8bf4e52ff14d01662b5bbc45dbc106b0b828` commits a five-second
+reservation before it starts a cleanup batch. Reservation updates eligibility
+only. A second transaction reacquires the world and clock and verifies the
+reservation before changing any history. The existing PostgreSQL timeouts
+and worker liveness thresholds still apply.
+
+- The new regression failed on the reviewed commit. Two consecutive
+  `25P04` timeouts left the healthy peer with both eligible records.
+  With the fix, the peer committed both prunes while the oldest world's
+  delays remained active. That world then timed out again. Its checkpoint,
+  diagnostic events, pending successor, unclassified task and application
+  audit record survived both rollbacks. After the delay was removed, pruning
+  resumed and replay of the consumed occurrence remained a no-op.
+- A terminated maintenance connection produced PostgreSQL `57P01` after
+  the diagnostic delete and before the checkpoint write. Rollback
+  restored the deleted rows and preserved the committed reservation.
+  The peer pruned before the first reservation expired. After expiry
+  the first world completed both prunes and retained its protected records.
+- PostgreSQL tests covered `55P03` lock timeout, `57014` statement timeout,
+  concurrent reservations, a locked scheduling row, and rejection of an
+  expired reservation. A short reservation transaction per claimed world
+  is the additional DEV-026 cost. The previous 32-world measurements
+  remain the capacity baseline. This run did not measure throughput at
+  1,000 worlds. [Capacity measurements](SIMULATION_ENGINE.md#dev-026-capacity-measurements)
+- The isolated `ht-rm003-reservation` Compose stack used a fresh volume,
+  separate proxy subnet and alternate PostgreSQL and Valkey ports.
+  All six services passed health checks. With the worker stopped and
+  drained, Alembic downgraded from `20261216_0010` to `20261205_0001`
+  and upgraded back to head. PostgreSQL reported `krb5-libs-1.22.4-r0`.
+- Trivy reported zero vulnerabilities, including zero UNKNOWN, across
+  all six selected images. Python and npm audits found no known
+  vulnerabilities. Ruff lint and formatting, mypy, Bandit, locale
+  validation and Compose configuration passed.
+- With `HT_PLATFORM_INTEGRATION=1` and
+  `HT_PROXY_PROJECT=ht-rm003-reservation`, `pytest tests` passed **78 tests
+  in 126.79 seconds**. This covered worker liveness, exactly-once dispatch,
+  legacy backfill, rollback protection and the live proxy as well as the
+  new scheduler tests. Playwright passed three Chromium tests in 5.7
+  seconds and Vitest passed three tests. The Starlette TestClient
+  deprecation warning remains tracked.
 
 Independent re-review, hosted CI and owner acceptance remain pending.

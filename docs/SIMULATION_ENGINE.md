@@ -275,30 +275,34 @@ reports batch counts in structured logs.
 ### Maintenance and operator follow-up
 
 The worker checks for due maintenance at most once per second between
-dispatch batches. It claims the world and clock in the same lock order as
-dispatch, using skip-locked row locks. It performs one bounded transaction
-at a time, with a 100 ms lock timeout, 1 s statement timeout and 1.5 s
+dispatch batches. It reserves one due world in a short transaction that
+commits its next eligible cleanup time five seconds ahead. Reservation uses
+skip-locked world, clock and series rows in dispatch lock order. A second
+transaction reacquires the world and clock and checks that the reservation
+matches the stored time and has not expired. Only that transaction can
+classify or prune history, advance a checkpoint, or set the downgrade latch.
+
+Each transaction has a 100 ms lock timeout, 1 s statement timeout and 1.5 s
 transaction timeout. A completed sweep revisits the world after 60 seconds.
 Backfill, expiry lag and excess counts are rescheduled after one second
-while work remains. If PostgreSQL cancels a batch statement or a history row
-lock times out, the savepoint rolls back all batch changes. The worker keeps
-the world claim long enough to move its cleanup time five seconds forward.
-Other due worlds can prune while that lock is still held. The next eligible
-attempt resumes from the committed checkpoint. Actual expiry may trail these
-intervals when many worlds or lock conflicts compete for maintenance.
-The dispatch count cap continues bounding new history.
+while work remains. A row-lock or statement timeout rolls back the batch
+savepoint. A full transaction timeout or lost session rolls back the entire
+batch. In both cases the reservation survives and another due world can
+prune. A worker that stops after reserving leaves the world eligible again
+when the five seconds elapse. The next batch continues from its committed
+checkpoint. Actual expiry may trail these intervals when many worlds or lock
+conflicts compete for maintenance. The dispatch count cap bounds new history.
 
 `simulation.diagnostic_maintenance` logs include classification and prune
-counts, an over-cap count, oldest eligible expiry lag in seconds, and a
-skipped-lock indicator when an earlier candidate could not be claimed. Under
-concurrent workers that indicator also covers an intervening claim. A
-deferred batch includes the world ID, `retry_sqlstate` and `retry_in_seconds`.
-`simulation.diagnostic_maintenance_retry` reports transaction failures and
-SQLSTATE where available. A lost connection or full transaction timeout
-cannot commit a deferral and is logged through that path. Sequence or identity conflicts and quarantine
-produce a blocked reason and world ID. Active worlds with a durable block or
-missing checkpoint fail progress health. Local worker liveness continues
-to track dispatch activity.
+counts, an over-cap count, oldest eligible expiry lag in seconds,
+skipped locks and stale reservations. A deferred batch includes the world ID,
+`retry_sqlstate` and `retry_at`. `simulation.diagnostic_maintenance_retry`
+reports transaction failures with SQLSTATE where available and the world and
+retry time if a reservation committed. If PostgreSQL is unavailable before
+reservation, maintenance retries when it can reach the database. Sequence or
+identity conflicts and quarantine produce a blocked reason and world ID.
+Active worlds with a durable block or missing checkpoint fail progress
+health. Local worker liveness tracks dispatch activity.
 
 ```sh
 docker compose exec -T worker python -m app.simulation.worker --diagnostic-status
@@ -383,3 +387,11 @@ measurement baseline. PostgreSQL regressions verify that maintenance of a
 peer world continues during a history row lock and that a slow 32-task claim
 can report liveness through successful savepoints. These regressions test
 isolation and responsiveness and do not establish deployment throughput.
+
+The reservation follow-up verifies failover of cleanup eligibility after a
+full transaction timeout or connection loss. Each claimed batch adds one
+short indexed reservation transaction. The 100 ms lock, 1 s statement and
+1.5 s transaction timeouts still apply. The 32-world measurements above
+predate the reservation and remain the capacity baseline. The new
+regressions measure fairness and recovery and do not establish throughput
+for 1,000 worlds.
